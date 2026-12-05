@@ -127,3 +127,13 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+# Downloads (GRIB files, and partial downloads)
+*.grib
+*.grib2
+*.part
+
+# Outputs of the preprocessing scripts (files already tracked stay tracked)
+*.vtk
+*.bin
+*.png

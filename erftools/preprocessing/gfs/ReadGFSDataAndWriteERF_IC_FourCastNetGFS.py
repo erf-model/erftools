@@ -17,7 +17,7 @@ from erftools.data import load_txt
 
 
 
-const_g = 9.81
+from erftools.constants import CONST_GRAV as const_g
 
 def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 	# Open the GRIB2 file
