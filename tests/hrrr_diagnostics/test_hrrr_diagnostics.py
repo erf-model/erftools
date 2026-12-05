@@ -23,7 +23,7 @@ from erftools.hrrr_diagnostics import (read_case_file, start_datetime, cycle_tim
                                        lambert_conformal_proj4, reflectivity_dbz,
                                        column_max_dbz, crop_to_area)
 from erftools.hrrr_diagnostics.inputs import proj4_parameters
-from erftools.hrrr_diagnostics.vtk import write_structured_grid
+from erftools.io import write_structured_grid
 
 AREA = [40.0, -102.0, 33.0, -93.0]
 HRRR_SFC_GRIB = os.environ.get("ERFTOOLS_HRRR_SFC_GRIB", "")

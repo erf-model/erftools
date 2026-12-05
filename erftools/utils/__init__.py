@@ -2,9 +2,7 @@ import numpy as np
 import xarray as xr
 import ussa1976
 
-from .constants import CONST_GRAV
-from .inputs import ERFInputs
-from .input_sounding import InputSounding
+from ..constants import CONST_GRAV
 
 def get_stag_dims(ds_cc):
     stag_dims = {dim if dim != 'bottom_top' else 'bottom_top_stag': size
@@ -52,6 +50,7 @@ def get_zcc(inp, verbose=False) -> np.array:
 
     `inp` may be an ERF input file path or an instance of ERFInputs.
     """
+    from ..inputs import ERFInputs
     if not isinstance(inp, ERFInputs):
         inp = ERFInputs(inp)
     if len(inp.erf.terrain_z_levels) > 0:
@@ -81,6 +80,8 @@ def est_p(z, soundingfile=None) -> np.array:
     """
     z = np.array(z)
     if soundingfile is not None:
+        # here, not at the top: input_sounding imports erftools.wrf, whose real.py imports this module
+        from ..input_sounding import InputSounding
         sound = InputSounding(soundingfile)
         sound.interp_levels(z)
         sound.integrate_column()

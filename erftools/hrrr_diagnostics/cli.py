@@ -79,7 +79,8 @@ def main(argv=None):
             comm.Barrier()
 
     if args.do_3d:
-        from .vtk import write_structured_grid, write_state_borders
+        from ..io import write_structured_grid
+        from ..utils.map import write_state_borders
         vtk_dir = Path(args.outdir) / "vtk"
         if args.vtk and rank == 0:
             vtk_dir.mkdir(parents=True, exist_ok=True)

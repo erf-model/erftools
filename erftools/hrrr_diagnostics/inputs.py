@@ -1,6 +1,8 @@
 """The case file, the times to process and the map projection of the region."""
 from datetime import datetime, timedelta
 
+from ..utils.projection import create_lcc_mapping
+
 
 def read_case_file(filename):
     """Read a case file of ``key: value`` lines, for example::
@@ -52,17 +54,8 @@ def cycle_times(start, hours=1, interval=1):
     return [start + timedelta(hours=h) for h in range(0, hours, interval)]
 
 
-def lambert_conformal_proj4(area):
-    """A Lambert conformal projection centered on the region, with standard parallels a sixth
-    of the region's height inside its southern and northern edges, as a PROJ string."""
-    lat_max, lon_min, lat_min, lon_max = area
-    delta = lat_max - lat_min
-    lon0 = 0.5 * (lon_min + lon_max)
-    lat0 = 0.5 * (lat_min + lat_max)
-    lat_1 = lat_min + delta / 6
-    lat_2 = lat_max - delta / 6
-    return (f"+proj=lcc +lat_1={lat_1:.6f} +lat_2={lat_2:.6f} "
-            f"+lat_0={lat0:.6f} +lon_0={lon0:.6f} +datum=WGS84 +units=m +no_defs")
+# The projection centered on the region (the same one the ERA5/GFS tools use)
+lambert_conformal_proj4 = create_lcc_mapping
 
 
 def proj4_parameters(proj4):
