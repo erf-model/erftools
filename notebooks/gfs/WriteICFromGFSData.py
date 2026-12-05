@@ -11,6 +11,7 @@ from erftools.preprocessing import ReadGFS_3DData_UVW
 
 from pyproj import CRS, Transformer
 from numpy import *
+from erftools.data import load_txt
 
 def CreateLCCMapping(area):
 
@@ -92,7 +93,7 @@ def write_vtk_states(x, y, count, filename):
 
 def WriteUSMapVTKFile(area):
     # Main script to process coordinates
-    coordinates = loadtxt('StateBordersCoordinates.txt')  # Load lon, lat from a file
+    coordinates = load_txt('US_state_borders_coordinates.txt')  # lon, lat, 0 (from erftools/data)
     utm_x = []
     utm_y = []
 

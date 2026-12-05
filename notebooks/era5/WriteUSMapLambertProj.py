@@ -10,6 +10,7 @@ from erftools.preprocessing import ReadERA5_3DData
 
 from pyproj import CRS, Transformer
 from numpy import *
+from erftools.data import load_txt
 import pandas as pd
 import pyvista as pv
 
@@ -109,7 +110,7 @@ def write_vtk_states(x, y, count, filename):
 
 def WriteUSMapVTKFile(area):
     # Main script to process coordinates
-    coordinates = loadtxt('StateBordersCoordinates.txt')  # Load lon, lat from a file
+    coordinates = load_txt('US_state_borders_coordinates.txt')  # lon, lat, 0 (from erftools/data)
     utm_x = []
     utm_y = []
 

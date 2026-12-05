@@ -12,6 +12,7 @@ from erftools.preprocessing import write_binary_vtk_structured_grid
 from erftools.preprocessing import write_binary_vtk_cartesian
 from erftools.preprocessing import plot_1d
 from erftools.utils.microphysics import p_sat
+from erftools.data import load_txt
 
 
 
@@ -190,10 +191,7 @@ def ReadERA5_3DData(file_path, lambert_conformal):
 
     print("size is ", len(qv_3d_hr3))
     
-    dirname = "./TypicalAtmosphereData/"
-    pressure_filename = dirname + "pressure_vs_z_actual.txt"
-
-    pressure_typical = np.loadtxt(pressure_filename)
+    pressure_typical = load_txt("typical_atmosphere/pressure_vs_z_actual.txt")
     pressure_interp_func = interp1d(pressure_typical[:,1], pressure_typical[:,0], kind='linear', fill_value="extrapolate")
 
     # Find the index of the desired pressure level

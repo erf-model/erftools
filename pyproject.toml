@@ -65,7 +65,7 @@ all = [
 include = ["erftools*"]
 
 [tool.setuptools.package-data]
-"erftools.data" = ["*.TBL", "*.nc", "*.npz"]
+"erftools.data" = ["*.TBL", "*.nc", "*.npz", "*.txt", "typical_atmosphere/*.txt"]
 
 # Console scripts -- creates command line tools
 [project.scripts]
