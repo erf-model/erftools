@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 import numpy as np
+from erftools.data import load_txt
 
 def plot_1d(temp_3d, pressure_3d, theta_3d, qv_3d, qsat_3d, z_grid, k_to_delete):
 	nz = z_grid.shape[2]
@@ -15,10 +16,7 @@ def plot_1d(temp_3d, pressure_3d, theta_3d, qv_3d, qsat_3d, z_grid, k_to_delete)
 	plt.xlabel('T (K)',fontsize=15)
 	plt.ylabel(r'$z$ (m)',fontsize=15)
 
-	dirname = "./TypicalAtmosphereData/"
-	temperature_filename = dirname + "temp_vs_z_actual.txt"
-
-	data = np.loadtxt(temperature_filename)
+	data = load_txt("typical_atmosphere/temp_vs_z_actual.txt")
 	plt.plot(data[:,0]+8,data[:,1],'k',label='Typical atmos.')
 	plt.legend()
 	plt.savefig("./Images/temp_vs_z.png")
@@ -35,10 +33,7 @@ def plot_1d(temp_3d, pressure_3d, theta_3d, qv_3d, qsat_3d, z_grid, k_to_delete)
 	plt.xlabel('p (mbar)',fontsize=15)
 	plt.ylabel(r'$z$ (m)',fontsize=15)
 
-	dirname = "./TypicalAtmosphereData/"
-	pressure_filename = dirname + "pressure_vs_z_actual.txt"
-
-	data = np.loadtxt(pressure_filename)
+	data = load_txt("typical_atmosphere/pressure_vs_z_actual.txt")
 	plt.plot(data[:,0],data[:,1],'k',label='Typical atmos.')
 	plt.legend()
 	plt.savefig("./Images/pressure_vs_z.png")
@@ -56,10 +51,7 @@ def plot_1d(temp_3d, pressure_3d, theta_3d, qv_3d, qsat_3d, z_grid, k_to_delete)
 	plt.xlabel(r'$\theta$ (K)',fontsize=15)
 	plt.ylabel(r'$z$ (m)',fontsize=15)
 
-	dirname = "./TypicalAtmosphereData/"
-	theta_filename = dirname + "theta_vs_z_actual.txt"
-
-	data = np.loadtxt(theta_filename)
+	data = load_txt("typical_atmosphere/theta_vs_z_actual.txt")
 	plt.plot(data[:,0],data[:,1],'k',label='Typical atmos.')
 	plt.legend()
 	plt.savefig("./Images/theta_vs_z.png")
