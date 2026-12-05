@@ -1,3 +1,4 @@
+"""Plots of the vertical profiles of ERA5 or GFS data, against a typical atmosphere."""
 import matplotlib.pyplot as plt
 import numpy as np
 from erftools.data import load_txt

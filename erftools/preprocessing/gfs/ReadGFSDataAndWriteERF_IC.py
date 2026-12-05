@@ -9,16 +9,13 @@ from scipy.interpolate import interp1d
 
 from erftools.preprocessing import calculate_utm_zone
 from erftools.preprocessing import write_binary_vtk_structured_grid
-from erftools.preprocessing import write_binary_vtk_cartesian
-from erftools.preprocessing import plot_1d
+from erftools.preprocessing.gfs.IO import write_binary_vtk_cartesian
+from erftools.preprocessing.plotting import plot_1d
 from erftools.utils.microphysics import p_sat
 from erftools.data import load_txt
 
 
 
-#from IO import *
-#from Plot_1D import plot_1d
-#from Download_GFSData import *
 
 const_g = 9.81
 

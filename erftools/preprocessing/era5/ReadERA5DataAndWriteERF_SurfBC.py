@@ -17,22 +17,8 @@ from erftools.utils.latlon import find_latlon_indices
 from erftools.io import write_custom_binary_surface as write_binary_simple_ERF
 from erftools.io import write_binary_vtk_structured_grid_surface as write_binary_vtk_structured_grid
 from erftools.io import write_binary_vtk_cartesian_file
-
-def read_user_input(filename):
-    data = {}
-    with open(filename, 'r') as f:
-        for line in f:
-            if ':' in line:
-                key, value = line.strip().split(':', 1)
-                key = key.strip().lower()
-                value = value.strip()
-                if key == 'area':
-                    data[key] = [float(x) for x in value.split(',')]
-                elif key == 'time':
-                    data[key] = value
-                else:
-                    data[key] = int(value)
-    return data
+from erftools.preprocessing.erf_grid import find_erf_domain_extents
+from erftools.preprocessing.era5.Download_ERA5Data import read_user_input, generate_timestamps, download_one_timestep
 
 def Download_ERA5_SurfaceData(inputs):
     # Load user input
@@ -67,67 +53,6 @@ def Download_ERA5_SurfaceData(inputs):
     return [filename], area    
 
 
-def find_erf_domain_extents(x_grid, y_grid, nx, ny):
-
-    # Need to determine the box extents of the cartesian box
-    # (xmin, xmax), (y_min, y_max) that fits
-    # in this region. Currently this method only works for the
-    # northern hemisphere
-
-
-    # Top is  [nx-1,:]
-    # Bpttom is [0,:]
-    # Left is [:,0]
-    # Right is [:,ny-1]
-    #print(x_grid[0,:])
-
-    ymax = min(y_grid[nx-1,:]) - 100e3;
-    #print("Value of ymin is ", ymax);
-
-    # Intersect it with the leftmost longitude and
-    # rightmost longitude
-
-    # Leftmost longitude is the line joined by
-    # x1,y1 = x_grid[0,-1], y_grid[0,-1]
-    # x2, y2 = x_grid[nx-1,-1], y_grid[nx-1,-1]
-
-    #print("Values are ", x_grid[0,-1], y_grid[0,-1], x_grid[-1,-1], y_grid[-1,-1])
-
-    i1 = 0
-    for i in range(0, nx-1):
-        if(y_grid[i,-1] < ymax and y_grid[i+1,-1] > ymax):
-            i1 = i
-            break
-
-    xmax = min(x_grid[i1,-1], x_grid[0,-1])    - 100e3
-
-    for i in range(0, nx-1):
-        if(y_grid[i,0] < ymax and y_grid[i+1,0] > ymax):
-            i1 = i
-            break
-    xmin = max(x_grid[i1,0], x_grid[0,0]) + 100e3
-
-    for i in range(0, ny-1):
-        if(x_grid[0,i] < xmax and x_grid[0,i+1] > xmax):
-            i1 = i
-            break
-    y1 = y_grid[0,i1];
-
-    for i in range(0, ny-1):
-        if(x_grid[0,i] < xmin and x_grid[0,i+1] > xmin):
-            i1 = i
-            break
-
-    y2 = y_grid[0,i1]
-
-    ymin = max(y1,y2) + 100e3
-
-    print("geometry.prob_lo  = ",  np.ceil(xmin+50e3), np.ceil(ymin+50e3), 0.0)
-    print("geometry.prob_hi  = ",  np.floor(xmax-50e3), np.floor(ymax-50e3), 25000.0)
-
-    return xmin, xmax, ymin, ymax
-
- 
 def write_binary_vtk_cartesian(date_time_forecast_str, output_binary, domain_lats, domain_lons, 
                                x_grid, y_grid, z_grid, 
                                nx, ny, nz, k_to_delete, lambert_conformal, point_data=None):
@@ -349,22 +274,6 @@ def ReadERA5_SurfaceData(file_path, lambert_conformal):
                                x_grid, y_grid, z_grid, 
                                nx, ny, nz, k_to_delete, lambert_conformal, scalars)
 
-
-def generate_timestamps(start_dt, hours=72, interval=3):
-    timestamps = []
-    for i in range(0, hours + 1, interval):
-        dt = start_dt + timedelta(hours=i)
-        timestamps.append(dt)
-    return timestamps
-
-def download_one_timestep(cds_client, dataset, request, output_filename, idx):
-    if os.path.exists(output_filename):
-        print(f"[{idx}] Skipping existing: {output_filename}")
-        return
-
-    print(f"[{idx}] Downloading {output_filename} ...")
-    cds_client.retrieve(dataset, request, output_filename)
-    print(f"[{idx}] Done: {output_filename}")
 
 # --------------------------
 # Main download routine
