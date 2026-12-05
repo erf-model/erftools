@@ -17,7 +17,7 @@ from erftools.data import load_txt
 
 
 
-const_g = 9.81
+from erftools.constants import CONST_GRAV as const_g
 
 def ReadERA5_3DData(file_path, lambert_conformal):
     # Open the GRIB2 file
@@ -124,7 +124,10 @@ def ReadERA5_3DData(file_path, lambert_conformal):
 
     # Convert pressure levels to numpy array for indexing
     pressure_levels = np.array(pressure_levels)
-    nz = 37
+    nz = len(pressure_levels)
+    if nz != 37:
+        raise ValueError(f"{file_path}: {nz} temperature levels; the ERA5 reader expects the 37 "
+                         "pressure levels of the ERA5 download")
 
     print("The number of lats and lons are levels are %d, %d, %d"%(lats.shape[0], lats.shape[1], nz));
 
@@ -192,7 +195,7 @@ def ReadERA5_3DData(file_path, lambert_conformal):
     pressure_interp_func = interp1d(pressure_typical[:,1], pressure_typical[:,0], kind='linear', fill_value="extrapolate")
 
     # Find the index of the desired pressure level
-    for k in np.arange(36, -1, -1):
+    for k in np.arange(nz-1, -1, -1):
 
         # Extract temperature at the desired pressure level
         ght_at_lev = ght_3d_hr3[k]
@@ -261,7 +264,7 @@ def ReadERA5_3DData(file_path, lambert_conformal):
         #pressure_3d[:, :, k] = 1000.0*np.exp(-const_g*(np.mean(z_grid[:,:,k])-0.0)/(287*temp_3d[:, :, k]*(1.0+1.6*qv_3d[:, :, k])))
 
         # Assuming quantities at surface is same as the first cell
-        if(k==36):
+        if(k==nz-1):
             pressure_3d[:, :, k] = 1000.0 - 1000.0/(287*temp_3d[:, :, k]*(1.0+1.6*qv_3d[:, :, k]))*const_g*z_grid[:,:,k]
         else:
             pressure_3d[:, :, k] = pressure_3d[:, :, k+1] - pressure_3d[:, :, k+1]/(287*temp_3d[:, :, k+1]*(1.0+1.6*qv_3d[:, :, k+1]))*const_g*(z_grid[:,:,k]-z_grid[:,:,k+1])
