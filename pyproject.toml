@@ -53,13 +53,19 @@ grib = [
     "herbie-data>=2024.8.0",
     "cartopy>=0.23.0",
     "pyproj>=3.6.1",
+    "tqdm",
 ]
 all = [
     "erftools[dev,performance,grib]"
 ]
 
-[tool.setuptools]
-packages = ["erftools"]
+# Every subpackage (erftools.preprocessing, .wrf, .geog, ...), not only the top level, and
+# the data files they read
+[tool.setuptools.packages.find]
+include = ["erftools*"]
+
+[tool.setuptools.package-data]
+"erftools.data" = ["*.TBL", "*.nc", "*.npz"]
 
 # Console scripts -- creates command line tools
 [project.scripts]
@@ -70,6 +76,7 @@ get_ij_near_latlon = "erftools.grids:get_ij_near_latlon"
 plotgrids = "erftools.grids:plotgrids"
 plot_slice_latlon = "erftools.plotting:plot_slice_latlon"
 erf_geog = "erftools.geog.cli:main"
+hrrr_diagnostics = "erftools.hrrr_diagnostics.cli:main"
 
 [project.urls]
 Homepage = "https://erf.readthedocs.io/en/latest/"

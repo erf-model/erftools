@@ -137,6 +137,16 @@ documented for WRF; there is no WRF source in this repository to check it agains
 Tests: `python tests/preprocessing/test_*.py` (`ERFTOOLS_HRRR_GRIB`, `ERFTOOLS_HRRR_SOIL_GRIB`
 and `ERFTOOLS_WRFINPUT` enable the tests on real files).
 
+### Maps and 3-D views of HRRR forecasts
+`erftools.hrrr_diagnostics` downloads HRRR for a region and a range of cycles and writes
+severe-weather maps (precipitation, CAPE, CIN, helicity, storm motion, reflectivity), GIF
+animations, and optionally the pressure-level fields as VTK, on one rank or several:
+```shell
+hrrr_diagnostics case_file --hours 48 --interval 1
+hrrr_diagnostics case_file --3d --vtk
+```
+See [erftools/hrrr_diagnostics/README.md](erftools/hrrr_diagnostics/README.md).
+
 ### Postprocessing Data Logs
 Data logs are output with the `erf.data_log` param and can include time
 histories of surface conditions and planar averaged profiles (e.g., for
