@@ -1,13 +1,14 @@
 # ERA5 pre-processor for ERF simulations
 
-This directory contains the python scripts to write the initial condition file, lateral forcing files and surface fluxes files  
-for hurricane simulations in ERF from the ERA5 weather data.
+`era5_to_erf` writes the initial condition file, the lateral forcing files and the surface
+flux files for an ERF simulation (hurricanes, for example) from ERA5 data.  It is installed
+with erftools (`pip install "erftools[grib]"`; add `performance` for MPI).
 
-1. Follow the steps here https://cds.climate.copernicus.eu/how-to-api to create a free account   
-   to download ERA5 data
+1. Follow the steps at https://cds.climate.copernicus.eu/how-to-api to create a free account
+   and the `~/.cdsapirc` file, to download ERA5 data.
 
-2. Give the year, month, day, time and the geographical area to download the data in a text file.  
-For example, to download the data on August 26, 2020 at 00:00 (24 hour format)
+2. Give the year, month, day, time and the geographical area to download in a case file.
+For example, for August 26, 2020 at 00:00 (24 hour format):
 ```
 year: 2020
 month: 08
@@ -15,20 +16,30 @@ day: 26
 time: 00:00
 area: 50,-130,10,-50
 ```
-Note: The geographical area is specified as latitude maximum, longitude minimum, latitude minimum, longitude maximum.
+The area is latitude maximum, longitude minimum, latitude minimum, longitude maximum.
 
-3. Run the script.    
-`srun -n 32 python3 WriteICFromERA5Data.py <input_file> --do_forecast=true --forecast_time_hours=72 --interval_hours=3`    
-where `input_file` is the file in Step 2 above. This uses 32 MPI ranks to download and process the weather data for    
-hurricane Henri for a total of 72 hours with an interval of 3 hours.   
+3. Run it in the directory where the output should go:
+```
+era5_to_erf <case_file>
+```
+for the case's time alone, or
+```
+srun -n 32 era5_to_erf <case_file> --forecast-hours 72 --interval-hours 3
+```
+for every 3 hours over 72 hours, on 32 MPI ranks.  Files already downloaded (`era5_3d_*.grib`,
+`era5_surf_*.grib`) are not downloaded again, so a run can be repeated or resumed.
+`era5_to_erf --help` lists the options.
 
-4. The output VTK files for visualization is written into  `Output/VTK/3D` for 3D data and `Output/VTK/Surface` for surface data. These  
-can be visualized in VisIt or ParaView. 
+4. The VTK files to look at the data are in `Output/VTK/3D` (3-D data) and
+`Output/VTK/Surface` (surface data), for VisIt or ParaView; `USMap_LambertProj.vtk` is the US
+state borders on the same projection.
 
-5. The following directories are to be copied into the ERF run directory.  
-`Output/3D`- The binary files (`*bin`) for lateral forcing. The first file in `Output/3D` can be used as the initial condition file.   
-`Output/Surface` -  The binary files (`*.bin`) for surface fluxes.  
-The domain extents to be used for the ERF run is written into `Output/domain_extents.txt`.  
+5. Copy these into the ERF run directory:
+- `Output/ERA5Data_3D`: the binary files (`*.bin`) for the lateral forcing; the first one
+  can be the initial condition file.
+- `Output/ERA5Data_Surface`: the binary files (`*.bin`) for the surface fluxes.
 
-Various example inputs for different hurricanes are provided in this folder. 
+The domain extents for the ERF run are in `Output/domain_extents.txt`.
 
+Example case files for several hurricanes are in this directory (`input_for_*`).
+`WriteICFromERA5Data.py`, which this used to be, still runs with its old arguments.

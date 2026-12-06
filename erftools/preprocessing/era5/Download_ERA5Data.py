@@ -2,7 +2,8 @@ import cdsapi
 import os
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
-from mpi4py import MPI
+
+from erftools.utils.mpi import comm_world
 
 def read_user_input(filename):
     data = {}
@@ -29,13 +30,28 @@ def generate_timestamps(start_dt, hours=72, interval=3):
     return timestamps
 
 
+def era5_grib_name(kind, dt):
+    """The name erftools gives a downloaded ERA5 file: kind is "3d" (pressure levels) or
+    "surf" (single levels), dt the time it holds."""
+    return f"era5_{kind}_{dt.strftime('%Y%m%d_%H%M')}.grib"
+
+
+def case_time(user_inputs):
+    """The case's date and time, as a datetime (to the hour)."""
+    return datetime(user_inputs["year"], user_inputs["month"], user_inputs["day"],
+                    int(user_inputs["time"].split(":")[0]))
+
+
 def download_one_timestep(cds_client, dataset, request, output_filename, idx):
     if os.path.exists(output_filename):
         print(f"[{idx}] Skipping existing: {output_filename}")
         return
 
+    # Downloaded under a temporary name, so an interrupted download isn't taken for a
+    # complete one next time
     print(f"[{idx}] Downloading {output_filename} ...")
-    cds_client.retrieve(dataset, request, output_filename)
+    cds_client.retrieve(dataset, request, output_filename + ".part")
+    os.replace(output_filename + ".part", output_filename)
     print(f"[{idx}] Done: {output_filename}")
 
 
@@ -66,17 +82,10 @@ def Download_ERA5_ForecastData(inputs_file, forecast_time, interval):
     ]
 
     area = user_inputs["area"]
-    start_time = datetime(
-        user_inputs["year"],
-        user_inputs["month"],
-        user_inputs["day"],
-        int(user_inputs["time"].split(":")[0])
-    )
-
-    timestamps = generate_timestamps(start_time, forecast_time, interval)
+    timestamps = generate_timestamps(case_time(user_inputs), forecast_time, interval)
 
      # MPI setup
-    comm = MPI.COMM_WORLD
+    comm = comm_world()
     rank = comm.Get_rank()
     size = comm.Get_size()
 
@@ -107,7 +116,7 @@ def Download_ERA5_ForecastData(inputs_file, forecast_time, interval):
                 "format": "grib",
                 "area": area,
             }
-        fname = f"era5_3d_{y}{m}{d}_{h.replace(':', '')}.grib"
+        fname = era5_grib_name("3d", dt)
         filenames.append(fname)
         download_one_timestep(cds_client, dataset, request, fname, idx)
 
@@ -159,8 +168,7 @@ def Download_ERA5_Data(inputs):
 
 
 
-    # Download data
-    client = cdsapi.Client()
-    filename = client.retrieve(dataset, request).download()
-    print(f"Downloaded file: {filename}")
+    # Download data, unless it's already here
+    filename = era5_grib_name("3d", case_time(user_inputs))
+    download_one_timestep(cdsapi.Client(), dataset, request, filename, 0)
     return filename, area

@@ -77,6 +77,8 @@ plotgrids = "erftools.grids:plotgrids"
 plot_slice_latlon = "erftools.plotting:plot_slice_latlon"
 erf_geog = "erftools.geog.cli:main"
 hrrr_diagnostics = "erftools.hrrr_diagnostics.cli:main"
+era5_to_erf = "erftools.preprocessing.cli:era5_main"
+gfs_to_erf = "erftools.preprocessing.cli:gfs_main"
 
 [project.urls]
 Homepage = "https://erf.readthedocs.io/en/latest/"

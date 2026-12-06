@@ -137,6 +137,18 @@ documented for WRF; there is no WRF source in this repository to check it agains
 Tests: `python tests/preprocessing/test_*.py` (`ERFTOOLS_HRRR_GRIB`, `ERFTOOLS_HRRR_SOIL_GRIB`
 and `ERFTOOLS_WRFINPUT` enable the tests on real files).
 
+### ERA5 or GFS to ERF's custom binary files
+`era5_to_erf` and `gfs_to_erf` download ERA5 or GFS data for a case file (date, time and
+area) and write ERF's initial-state file (and, for ERA5, the lateral-forcing and surface
+files) under `./Output`, with VTK files to look at them.  Files already downloaded are not
+downloaded again.
+```shell
+gfs_to_erf input_for_Laura
+srun -n 32 era5_to_erf input_for_Henri --forecast-hours 72 --interval-hours 3
+```
+See [notebooks/era5/README.md](notebooks/era5/README.md) and
+[notebooks/gfs/README.md](notebooks/gfs/README.md), which have example case files.
+
 ### Maps and 3-D views of HRRR forecasts
 `erftools.hrrr_diagnostics` downloads HRRR for a region and a range of cycles and writes
 severe-weather maps (precipitation, CAPE, CIN, helicity, storm motion, reflectivity), GIF
