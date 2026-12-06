@@ -238,6 +238,11 @@ class RemappedHRRR(NativeHRRR):
         # unstaggered horizontal names, as NativeHRRR.interpxy returns (callers rename)
         return xr.DataArray(vals, dims=dims)
 
+    def output_winds(self, idxs=(slice(None), slice(None)), dtype=float):
+        # remap_snapshot stored U and V already relative to the output grid
+        return (self.interpxy('U', self.xg_u[idxs], self.yg_u[idxs], dtype=dtype),
+                self.interpxy('V', self.xg_v[idxs], self.yg_v[idxs], dtype=dtype))
+
 
 def remap_snapshot(snap, hgt_new, eta, p_top=10000.0, lapse_rate=STD_LAPSE, check='warn'):
     """Rebuild a NativeHRRR snapshot (on its hybrid levels, set_output_grid already called)
@@ -298,11 +303,14 @@ def remap_snapshot(snap, hgt_new, eta, p_top=10000.0, lapse_rate=STD_LAPSE, chec
 
     # U, V at their own points: source pressure and PSFC interpolated there (as to_wrfinput
     # places them); the target PSFC adds the mass-point PSFC change averaged to the faces
-    # (one-sided at the domain edges, as ERF staggers mu), so an unchanged terrain is an identity
+    # (one-sided at the domain edges, as ERF staggers mu), so an unchanged terrain is an identity.
+    # U and V are turned from HRRR's grid to the output grid first (NativeHRRR.output_winds).
     dpsfc = psfc_new - psfc_old
-    u_new = interp_lnp(np.log(hz('_PTOT', 'u')), hz('U', 'u'),
+    u_out = snap.cosa_u.T * hz('U', 'u') + snap.sina_u.T * hz('V', 'u')
+    v_out = snap.cosa_v.T * hz('V', 'v') - snap.sina_v.T * hz('U', 'v')
+    u_new = interp_lnp(np.log(hz('_PTOT', 'u')), u_out,
                        np.log(target_pressures(c3h, c4h, hz('PSFC', 'u') + stagger_psfc(dpsfc, 1), p_top)))
-    v_new = interp_lnp(np.log(hz('_PTOT', 'v')), hz('V', 'v'),
+    v_new = interp_lnp(np.log(hz('_PTOT', 'v')), v_out,
                        np.log(target_pressures(c3h, c4h, hz('PSFC', 'v') + stagger_psfc(dpsfc, 0), p_top)))
 
     # 5. erftools derive_fields / calc_real / calc_perts on the new columns
@@ -322,7 +330,8 @@ def remap_snapshot(snap, hgt_new, eta, p_top=10000.0, lapse_rate=STD_LAPSE, chec
     rem = RemappedHRRR.__new__(RemappedHRRR)
     rem.ds = new
     rem.verbose = False
-    for attr in ('datetime', 'grid', 'xg', 'yg', 'xg_u', 'yg_u', 'xg_v', 'yg_v'):
+    for attr in ('datetime', 'grid', 'xg', 'yg', 'xg_u', 'yg_u', 'xg_v', 'yg_v',
+                 'cosa_u', 'sina_u', 'cosa_v', 'sina_v'):
         setattr(rem, attr, getattr(snap, attr))
     rem.derive_fields(check, inplace=True)
     rem.ds['W'] = (('bottom_top_stag', 'south_north', 'west_east'), w_new)

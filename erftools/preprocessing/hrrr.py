@@ -471,10 +471,53 @@ class NativeHRRR(object):
         self.xg_v  = pts_v[:,:,0]
         self.yg_v  = pts_v[:,:,1]
 
+        # HRRR's U and V are relative to HRRR's grid; the output grid's axes are turned
+        # from HRRR's by an angle that varies with longitude unless the two projections
+        # are the same (24*sin(38.5 deg) = 15 deg at 121.5W for an output grid centred
+        # there). cos and sin of that angle at the U and V points:
+        self.cosa_u, self.sina_u = self._axis_angle(grid, xg_u, yg_u)
+        self.cosa_v, self.sina_v = self._axis_angle(grid, xg_v, yg_v)
+
+    @staticmethod
+    def _axis_angle(grid, x, y, eps=1.0):
+        """cos and sin of the angle from HRRR's x axis to the output grid's x axis at
+        output points (x, y), from a short segment along the output x axis mapped to
+        HRRR's coordinates (both projections are conformal)"""
+        p0 = hrrr_projection.transform_points(grid.proj, x - eps, y)
+        p1 = hrrr_projection.transform_points(grid.proj, x + eps, y)
+        ddx = p1[..., 0] - p0[..., 0]
+        ddy = p1[..., 1] - p0[..., 1]
+        ds = np.hypot(ddx, ddy)
+        return ddx / ds, ddy / ds
+
+    def output_winds(self, idxs=(slice(None), slice(None)), dtype=float):
+        """U at the output U points and V at the output V points (the subset idxs of
+        each, as (west_east, south_north) indices), both relative to the output grid's
+        axes. Each is rotated from HRRR's grid-relative components interpolated to its
+        own points."""
+        def rotated(xi, yi, cosa, sina, comp):
+            u = self.interpxy('U', xi, yi, dtype=dtype)
+            v = self.interpxy('V', xi, yi, dtype=dtype)
+            c = xr.DataArray(cosa.T.astype(dtype), dims=('south_north', 'west_east'))
+            s = xr.DataArray(sina.T.astype(dtype), dims=('south_north', 'west_east'))
+            out = (c*u + s*v) if comp == 'U' else (c*v - s*u)
+            return out.transpose(*u.dims)
+
+        U = rotated(self.xg_u[idxs], self.yg_u[idxs],
+                    self.cosa_u[idxs], self.sina_u[idxs], 'U')
+        V = rotated(self.xg_v[idxs], self.yg_v[idxs],
+                    self.cosa_v[idxs], self.sina_v[idxs], 'V')
+        return U, V
+
 
     def to_wrfinput(self,dtype=float):
         """Create a new Dataset with HRRR fields interpolated to the
         input grid points
+
+        The file has the variables and global attributes ERF's WRFInput reader
+        requires, except the land-use and soil categories IVGTYP and ISLTYP, which HRRR
+        does not give: add those (and the other static land fields) from a geo_em file
+        with terrain_remap.add_geogrid_land_fields.
         """
         # NestedGrids.calc_lat_lon returns one array per level (since 2d2b8f9); level 0 here
         lat  , lon   = [a[0] for a in self.grid.calc_lat_lon()]
@@ -496,9 +539,8 @@ class NativeHRRR(object):
         })
         inp['Times'] = bytes(self.datetime.strftime('%Y-%m-%d_%H:%M:%S'),'utf-8')
 
-        # interpolate staggered velocity fields
-        Ugrid = self.interpxy('U', self.xg_u, self.yg_u, dtype=dtype)
-        Vgrid = self.interpxy('V', self.xg_v, self.yg_v, dtype=dtype)
+        # staggered velocity fields, relative to the output grid
+        Ugrid, Vgrid = self.output_winds(dtype=dtype)
         inp['U'] = Ugrid.rename(west_east='west_east_stag')
         inp['V'] = Vgrid.rename(south_north='south_north_stag')
 
@@ -514,6 +556,7 @@ class NativeHRRR(object):
             'PB',
             'P',
             'SST',
+            'PSFC',
             'LANDMASK',
             'MUB',
             'QVAPOR',
@@ -530,6 +573,12 @@ class NativeHRRR(object):
         inp['MAPFAC_UY'] = (('south_north', 'west_east_stag'), msf_u.astype(dtype))
         inp['MAPFAC_VY'] = (('south_north_stag', 'west_east'), msf_v.astype(dtype))
         inp['MAPFAC_MY'] = (('south_north', 'west_east'), msf.astype(dtype))
+        inp['MAPFAC_U'] = inp['MAPFAC_UY']
+        inp['MAPFAC_V'] = inp['MAPFAC_VY']
+        inp['MAPFAC_M'] = inp['MAPFAC_MY']
+
+        # HRRR's surface temperature is the skin temperature, over land and water alike
+        inp['TSK'] = inp['SST']
 
         # these only vary with height, no horizontal interp needed
         inp['C1H'] = self.ds['C1H'].astype(dtype)
@@ -548,7 +597,38 @@ class NativeHRRR(object):
                                  'XLAT_V' : inp['XLAT_V'],
                                  'XLONG_V': inp['XLONG_V']})
 
+        inp.attrs.update(self._wrfinput_attrs())
         return inp
+
+    def _wrfinput_attrs(self):
+        """The global attributes of a wrfinput file that describe the grid"""
+        grid = self.grid
+        attrs = {
+            'WEST-EAST_GRID_DIMENSION': grid.nx[0] + 1,
+            'SOUTH-NORTH_GRID_DIMENSION': grid.ny[0] + 1,
+            'BOTTOM-TOP_GRID_DIMENSION': self.ds.sizes['bottom_top_stag'],
+            'DX': float(grid.dx[0]),
+            'DY': float(grid.dy[0]),
+            'SIMULATION_START_DATE': self.datetime.strftime('%Y-%m-%d_%H:%M:%S'),
+            'USE_THETA_M': 1,
+            'GRID_ID': 1,
+            'PARENT_ID': 0,
+            'I_PARENT_START': 1,
+            'J_PARENT_START': 1,
+            'PARENT_GRID_RATIO': 1,
+        }
+        if hasattr(grid, 'truelat1'):  # LambertConformalGrid
+            truelat2 = grid.truelat1 if grid.truelat2 is None else grid.truelat2
+            attrs.update({
+                'MAP_PROJ': 1,
+                'TRUELAT1': float(grid.truelat1),
+                'TRUELAT2': float(truelat2),
+                'STAND_LON': float(grid.proj.proj4_params['lon_0']),
+                'CEN_LAT': float(grid.ref_lat),
+                'CEN_LON': float(grid.ref_lon),
+                'MOAD_CEN_LAT': float(grid.ref_lat),
+            })
+        return attrs
 
     def to_wrfbdy(self,bdy_width,dtype=float):
         """Create a new Dataset with HRRR fields interpolated to the
@@ -584,9 +664,8 @@ class NativeHRRR(object):
         for bname,idxs in bndry.items():
             ds = xr.Dataset()
 
-            # interpolate staggered velocity fields
-            Ugrid = self.interpxy('U', self.xg_u[idxs], self.yg_u[idxs], dtype=dtype)
-            Vgrid = self.interpxy('V', self.xg_v[idxs], self.yg_v[idxs], dtype=dtype)
+            # staggered velocity fields, relative to the output grid
+            Ugrid, Vgrid = self.output_winds(idxs, dtype=dtype)
             ds['U'] = Ugrid.rename(west_east='west_east_stag')
             ds['V'] = Vgrid.rename(south_north='south_north_stag')
 
