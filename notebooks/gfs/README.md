@@ -1,9 +1,11 @@
-# Read weather data from GFS and write initial condition file for ERF
+# Read weather data from GFS and write the initial condition file for ERF
 
-This directory contains the python scripts to create an initial condition for hurricane simulations in ERF from the GFS weather data.
+`gfs_to_erf` writes the initial condition file for an ERF simulation (hurricanes, for
+example) from GFS data in NCAR's archive.  It is installed with erftools
+(`pip install "erftools[grib]"`).
 
-1. Give the year, month, day, time and the geographical area to download the data in a text file.  
-For example, to download the data on August 26, 2020 at 00:00 (24 hour format)
+1. Give the year, month, day, time and the geographical area to download in a case file.
+For example, for August 26, 2020 at 00:00 (24 hour format):
 ```
 year: 2020
 month: 08
@@ -11,18 +13,25 @@ day: 26
 time: 00:00
 area: 50,-130,10,-50
 ```
-Note: The geographical area is specified as latitude maximum, longitude minimum, latitude minimum, longitude maximum.
+The area is latitude maximum, longitude minimum, latitude minimum, longitude maximum.
 
-2. `python3 WriteICFromGFSData.py <input_file>`   
-The `input_file` is the text file in step 1. If any packages are missing, install them using `pip install <package>`
+2. Run it in the directory where the output should go:
+```
+gfs_to_erf <case_file>
+```
+This uses the GFS analysis (the forecast's hour 0); `--product final` uses the final
+analysis instead, and `--forecast` the forecast every 3 hours to 120 hours.  Files already
+downloaded are not downloaded again.  `gfs_to_erf --help` lists the options.
 
-3. The output VTK files for visualization is written into a directory `Output`. The initial condition binary file (`*bin`) for ERF   
-is also written into `Output`.
+3. The initial condition file (`Output/ERF_IC_*.bin`) and VTK files to look at the data (in
+VisIt or ParaView) are written into `Output`; `USMap_LambertProj.vtk` is the US state borders
+on the same projection.  The domain extents for the ERF run are in `Output/domain_extents.txt`.
 
 ## Examples
 
-Example inputs are given in the input file `input_for_Laura` and `input_for_Henri`. 
+Example case files are in this directory (`input_for_*`):
 
-1. Run `python3 WriteICFromGFSData.py input_for_Laura`.  
-2. Visualize the VTK files in the `Output` directory in VisIt or ParaView.
+1. Run `gfs_to_erf input_for_Laura`.
+2. Look at the VTK files in `Output` in VisIt or ParaView.
 
+`WriteICFromGFSData.py`, which this used to be, still runs with its old arguments.

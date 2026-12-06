@@ -10,7 +10,6 @@ from pyproj import Proj, Transformer, CRS
 from scipy.interpolate import interp1d
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
-from mpi4py import MPI
 import time
 from erftools.utils.projection import create_lcc_mapping as CreateLCCMapping
 from erftools.utils.latlon import find_latlon_indices
@@ -18,7 +17,9 @@ from erftools.io import write_custom_binary_surface as write_binary_simple_ERF
 from erftools.io import write_binary_vtk_structured_grid_surface as write_binary_vtk_structured_grid
 from erftools.io import write_binary_vtk_cartesian_file
 from erftools.preprocessing.erf_grid import find_erf_domain_extents
-from erftools.preprocessing.era5.Download_ERA5Data import read_user_input, generate_timestamps, download_one_timestep
+from erftools.preprocessing.era5.Download_ERA5Data import (read_user_input, generate_timestamps, download_one_timestep,
+                                                          era5_grib_name, case_time)
+from erftools.utils.mpi import comm_world
 
 def Download_ERA5_SurfaceData(inputs):
     # Load user input
@@ -47,10 +48,10 @@ def Download_ERA5_SurfaceData(inputs):
     assert area[0] > area[2], "Latitude order invalid"
     assert area[3] > area[1], "Longitude order invalid"
 
-    # Download data
-    client = cdsapi.Client()
-    filename = client.retrieve(dataset, request).download()
-    return [filename], area    
+    # Download data, unless it's already here
+    filename = era5_grib_name("surf", case_time(user_inputs))
+    download_one_timestep(cdsapi.Client(), dataset, request, filename, 0)
+    return [filename], area
 
 
 def write_binary_vtk_cartesian(date_time_forecast_str, output_binary, domain_lats, domain_lons, 
@@ -293,18 +294,10 @@ def Download_ERA5_ForecastSurfaceData(inputs_file, forecast_time, interval):
     ]
 
     area = user_inputs["area"]
-    start_time = datetime(
-        user_inputs["year"],
-        user_inputs["month"],
-        user_inputs["day"],
-        int(user_inputs["time"].split(":")[0])
-    )
-
-    # 72 hours with 6-hour interval
-    timestamps = generate_timestamps(start_time, forecast_time, interval)
+    timestamps = generate_timestamps(case_time(user_inputs), forecast_time, interval)
 
      # MPI setup
-    comm = MPI.COMM_WORLD
+    comm = comm_world()
     rank = comm.Get_rank()
     size = comm.Get_size()
 
@@ -335,7 +328,7 @@ def Download_ERA5_ForecastSurfaceData(inputs_file, forecast_time, interval):
                 "area": area,
          }
 
-        fname = f"era5_surf_{y}{m}{d}_{h.replace(':', '')}.grib"
+        fname = era5_grib_name("surf", dt)
         filenames.append(fname)
         download_one_timestep(cds_client, dataset, request, fname, idx)
 
