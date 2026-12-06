@@ -126,6 +126,8 @@ moisture_models = [
     'kessler', 'kessler_norain',
     'sam', 'sam_noice', 'sam_noprecip_noice',
     'morrison', 'morrison_noice',
+    'wsm6', 'wdm6',
+    'superdroplets', 'moistnocondensation', 'sbm',
  ]
 
 @dataclass(config=ConfigDict(extra='allow'))
@@ -376,7 +378,9 @@ class ERFParms:
 
         pbl_types = self.pbl_type if isinstance(self.pbl_type,list) else [self.pbl_type]
         for pblscheme in pbl_types:
-            assert pblscheme in ['None','MYJ','MYNN25','MRF','YSU'], \
+            # corresponding to ERF PBLType
+            assert pblscheme in ['None','MYJ','MYNN25','MYNNEDMF','YSU','YSUNew','MRF',
+                                 'SHOC','EAMXX_SHOC','NATIVE_SHOC'], \
                     f'Unexpected erf.pbl_type={pblscheme}'
 
         assert self.abl_driver_type in \
