@@ -17,8 +17,9 @@ and lets the unchanged NativeHRRR writers (to_wrfinput / to_wrfbdy) produce the 
    T = T_0 (p/p_0)^(R_d lapse / g) (WRF real.exe t_extrap_type = 2); every other field
    (qv, hydrometeors, u, v, w) is held constant (real.exe extrap_type = 2).
 5. erftools' own derive_fields / calc_real / calc_perts then rebuild theta, theta_m, rho_d,
-   the base state (RealInit for the NEW terrain) and the perturbations, and PH is integrated
-   hydrostatically as WRF real.exe does (hydrostatic_ph).
+   the base state (RealInit for the NEW terrain) and the perturbations; the dry column mass
+   is taken from PSFC with the vapour's weight, and PH integrated hydrostatically from it, as
+   WRF real.exe does (dry_column_mass, hydrostatic_ph).
 
 The result is a RemappedHRRR whose dataset is already on the output grid; its interpxy picks
 grid points instead of interpolating, so to_wrfinput / to_wrfbdy (with their boundary
@@ -157,13 +158,31 @@ def stagger_psfc(psfc, axis):
     return np.moveaxis(out, 0, axis)
 
 
+def dry_column_mass(ds):
+    """Dry hydrostatic column mass mu_d = MUB + MU, as WRF real.exe has it: the total
+    hydrostatic pressure increases by (1 + qv) times the dry one, so
+    PSFC - P_TOP = sum_k (1 + qv(k)) (C1H(k) mu_d + C2H(k)) (-dnw(k)), which is linear in mu_d.
+    (calc_perts takes it from the dry partial pressure at the lowest half level instead, which
+    leaves out the vapour's weight and the layer below that level: 0.3-2 % too small.)"""
+    qv = ds["QVAPOR"].transpose("bottom_top", "south_north", "west_east").values
+    c1h, c2h = ds["C1H"].values[:, None, None], ds["C2H"].values[:, None, None]
+    mdnw = -1.0 / ds["RDNW"].values[:, None, None]
+    a = ((1.0 + qv) * c1h * mdnw).sum(axis=0)
+    b = ((1.0 + qv) * c2h * mdnw).sum(axis=0)
+    psfc = ds["PSFC"].transpose("south_north", "west_east").values
+    return (psfc - float(ds["P_TOP"]) - b) / a
+
+
 def hydrostatic_ph(ds):
     """WRF real.exe hydrostatic geopotential, (hydrostatic_ph):
     phi(k+1) = phi(k) - alpha_d(k) (C1H(k) mu_d + C2H(k)) dnw(k), phi(0) = PHB(0) + PH(0) = g HGT,
-    alpha_d = ALB + AL, mu_d = MUB + MU. ERF rebuilds the wrfbdy density as
-    rho = -(C1H mu + C2H) / (d(phi) RDNW), which this makes equal to 1/(ALB + AL)."""
+    alpha_d = ALB + AL, mu_d = MUB + MU from dry_column_mass (MU is reset to match). ERF
+    rebuilds the wrfbdy density as rho = -(C1H mu + C2H) / (d(phi) RDNW), which this makes
+    equal to 1/(ALB + AL)."""
     alpha = (ds["ALB"] + ds["AL"]).transpose("bottom_top", "south_north", "west_east").values
-    mud = (ds["MUB"] + ds["MU"]).transpose("south_north", "west_east").values
+    mub = ds["MUB"].transpose("south_north", "west_east").values
+    mu_old = ds["MU"].transpose("south_north", "west_east").values
+    mud = dry_column_mass(ds)
     c1h, c2h = ds["C1H"].values, ds["C2H"].values
     dnw = 1.0 / ds["RDNW"].values  # negative
     phb = ds["PHB"].transpose("bottom_top_stag", "south_north", "west_east").values
@@ -174,8 +193,11 @@ def hydrostatic_ph(ds):
         phi[k + 1] = phi[k] - alpha[k] * (c1h[k] * mud + c2h[k]) * dnw[k]
     dz_change = (phi - (phb + ph_old)) / CONST_GRAV
     ds["PH"] = (("bottom_top_stag", "south_north", "west_east"), phi - phb)
+    ds["MU"] = (("south_north", "west_east"), mud - mub)
+    dmu = mud / (mub + mu_old) - 1.0
     return {"hydrostatic_ph_top_height_change_m": [float(dz_change[-1].min()), float(dz_change[-1].max())],
-            "hydrostatic_ph_k1_height_change_m": [float(dz_change[1].min()), float(dz_change[1].max())]}
+            "hydrostatic_ph_k1_height_change_m": [float(dz_change[1].min()), float(dz_change[1].max())],
+            "dry_column_mass_relative_change": [float(dmu.min()), float(dmu.max())]}
 
 
 def smooth_121(field, passes=1):
