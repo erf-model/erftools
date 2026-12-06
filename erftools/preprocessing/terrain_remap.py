@@ -212,15 +212,16 @@ class RemappedHRRR(NativeHRRR):
             gx, gy = self.xg_v, self.yg_v
         else:
             gx, gy = self.xg, self.yg
-        dx = gx[1, 0] - gx[0, 0]
-        dy = gy[0, 1] - gy[0, 0]
-        ii = np.rint((xi - gx[0, 0]) / dx).astype(int)
-        jj = np.rint((yi - gy[0, 0]) / dy).astype(int)
-        if (ii.min() < 0 or jj.min() < 0 or ii.max() >= gx.shape[0] or jj.max() >= gx.shape[1]
-                or not np.allclose(gx[ii, jj], xi, rtol=0, atol=1e-3)
-                or not np.allclose(gy[ii, jj], yi, rtol=0, atol=1e-3)):
+        # The output points are in HRRR's projected coordinates, where they form a regular
+        # grid only if the output grid shares HRRR's projection; so find each requested
+        # point among them (to_wrfbdy asks for strips of them, to_wrfinput for all)
+        from scipy.spatial import cKDTree
+        tree = cKDTree(np.column_stack([gx.ravel(), gy.ravel()]))
+        dist, flat = tree.query(np.column_stack([np.ravel(xi), np.ravel(yi)]))
+        if dist.size and dist.max() > 1e-3:
             raise ValueError(f'{name}: requested points are not output grid points')
-        return ii, jj
+        ii, jj = np.unravel_index(flat, gx.shape)
+        return ii.reshape(np.shape(xi)), jj.reshape(np.shape(xi))
 
     def interpxy(self, name, xi, yi, dtype=float):
         da = self.ds[name].astype(dtype)
