@@ -235,6 +235,7 @@ class Physics(WRFNamelist):
     def parse_all(self):
         pbl_idx_list = self.getarrayvar('bl_pbl_physics')
         pbl_mynn_closure = self.getvar('bl_mynn_closure', default=2.6)
+        pbl_mynn_edmf = self.getarrayvar('bl_mynn_edmf', optional=True)   # one per domain, or one for all
         sfclay_idx_list = self.getarrayvar('sf_sfclay_physics')
         for pbl_idx,sfclay_idx in zip(pbl_idx_list, sfclay_idx_list):
             if sfclay_idx not in valid_sfclay[pbl_idx]:
@@ -242,14 +243,18 @@ class Physics(WRFNamelist):
                               f' with sf_sfclay_idx={sfclay_idx}')
         self.bl_pbl_physics = [pbl_mapping.get(idx,'UNKNOWN') for idx in pbl_idx_list]
         for i in range(len(self.bl_pbl_physics)):
-            if self.bl_pbl_physics[i] == 'MYNN':
+            edmf = None if pbl_mynn_edmf is None else pbl_mynn_edmf[min(i, len(pbl_mynn_edmf)-1)]
+            if self.bl_pbl_physics[i] == 'MYNN' and edmf == 1:
+                self.bl_pbl_physics[i] = 'MYNNEDMF'
+            elif self.bl_pbl_physics[i] == 'MYNN':
+                if edmf is None:
+                    warnings.warn('bl_mynn_edmf is not set: using MYNN level 2.5 without the'
+                                  ' mass flux; set bl_mynn_edmf = 1 for ERF\'s MYNNEDMF')
                 if pbl_mynn_closure > 2.5:
-                    pbl_mynn_closure = 2.5
                     warnings.warn(f'MYNN level {pbl_mynn_closure} selected, but'
                                   ' it is currently not available in ERF'
-                                  ' -- reverting to MYNN level 2.5.'
-                                  ' Note: A port of MYNN-EDMF is also available'
-                                  ' but it has not been fully verified.')
+                                  ' -- reverting to MYNN level 2.5.')
+                    pbl_mynn_closure = 2.5
                 lvlstr = str(pbl_mynn_closure).replace('.','')
                 self.bl_pbl_physics[i] += lvlstr
         self.sf_sfclay_physics = [sfclay_mapping.get(idx,'UNKNOWN') for idx in sfclay_idx_list]

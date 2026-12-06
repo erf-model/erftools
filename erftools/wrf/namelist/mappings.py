@@ -6,14 +6,14 @@ pbl_mapping = {
     2:  'MYJ', # Mellor-Yamada-Janjic TKE scheme
 #   3:  'GFS', # Hybrid EDMF GFS scheme
 #   4:  'QNSE', # Eddy-diffusivity Mass Flux, Quasi-Normal Scale Elimination PBL
-    5:  'MYNN', # MYNN 2.5/2.6/3.0 level TKE scheme
+    5:  'MYNN', # MYNN 2.5/2.6/3.0 level TKE scheme (MYNN-EDMF with bl_mynn_edmf = 1)
 #   7:  'ACM2',
 #   8:  'BouLac',
 #   9:  'UW',
 #   10: 'TEMF',
 #   11: 'Shin-Hong',
 #   12: 'GBM',
-#   99: 'MRF',
+    99: 'MRF', # MRF scheme
 }
 
 sfclay_mapping = {
@@ -35,6 +35,7 @@ valid_sfclay = {
     11: [1,91],
     12: [1,91],
     91: [1,91],
+    99: [1,91],
 }
 
 mp_physics_mapping = {
@@ -44,23 +45,23 @@ mp_physics_mapping = {
     3: 'SAM',       # WRF Single-Moment, 3-class scheme with ice
     4: 'SAM',       # WRF Single-Moment, 5-class scheme
     5: 'SAM',       # Ferrier (new Eta), operational High-Resolution Window version
-    6: 'SAM',       # WRF Single-Moment, 6-class scheme
+    6: 'WSM6',      # WRF Single-Moment, 6-class scheme
     8: 'Morrison',  # Thompson scheme
     10: 'Morrison', # Morrison (double moment) scheme
     14: 'Morrison', # WRF Double-Moment 5-class scheme
-    16: 'Morrison', # WRF Double-Moment 6-class scheme
+    16: 'WDM6',     # WRF Double-Moment 6-class scheme
     28: 'Morrison', # aerosol-aware Thompson scheme
 }
 
 ra_physics_mapping = {
     0: 'None',
-    4: 'RRTMGP',
+    4: 'RRTMGP',    # RRTMG; ERF has its successor, RRTMGP
 }
 
 surface_physics_mapping = {
     0: 'None',
     1: 'SLM',       # thermal diffusion scheme (soil temperature only, 5 layers)
-    2: 'NoahMP',    # Unified Noah land-surface model
+    2: 'NoahMP',    # Unified Noah land-surface model (ERF has Noah-MP, not Noah)
     4: 'NoahMP',    # Noah-MP land-surface model
 }
 

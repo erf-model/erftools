@@ -458,7 +458,7 @@ erf.alpha_C           = {self.erf.alpha_C}
                     else [self.erf.pbl_type]
             if any([pblscheme != 'None' for pblscheme in pbltypes]):
                 f.write(f'\nerf.pbl_type = {strs_to_str(pbltypes)}\n')
-            if 'MYNN25' in pbltypes:
+            if 'MYNN25' in pbltypes or 'MYNNEDMF' in pbltypes:
                 for key,val in self.inpdict.items():
                     if key.startswith('erf.pbl_mynn') or ('QKE' in key):
                         f.write(f'{key} = {float(val):g}\n')
