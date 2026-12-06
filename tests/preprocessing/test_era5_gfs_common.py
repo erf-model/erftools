@@ -1,5 +1,6 @@
-"""Tests of the code the ERA5 and GFS readers share: the ERF domain extents, and the GFS
-download (no network: the URLs, skipping a file already there, failing loudly).
+"""Tests of the code the ERA5 and GFS readers share: the ERF domain extents, the winds'
+rotation onto the ERF grid, and the GFS download (no network: the URLs, skipping a file
+already there, failing loudly).
 
     python tests/preprocessing/test_era5_gfs_common.py
 """
@@ -15,20 +16,37 @@ try:
 except ImportError:  # running from a source checkout without an install
     sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
-from erftools.preprocessing.erf_grid import find_erf_domain_extents
+from erftools.preprocessing.erf_grid import find_erf_domain_extents, write_erf_grid_files
 from erftools.preprocessing.gfs import Download_GFSData as gfsdl
 from erftools.utils.projection import create_lcc_mapping
 
 
+AREA = [40.0, -100.0, 25.0, -75.0]
+LATS = np.linspace(22.0, 43.0, 22)
+LONS = np.linspace(-103.0, -72.0, 32)
+
+
 def projected_region():
     from pyproj import Transformer
-    area = [40.0, -100.0, 25.0, -75.0]
-    lats = np.linspace(22.0, 43.0, 22)
-    lons = np.linspace(-103.0, -72.0, 32)
-    lon_grid, lat_grid = np.meshgrid(lons, lats)
-    to_map = Transformer.from_crs("EPSG:4326", create_lcc_mapping(area), always_xy=True)
+    lon_grid, lat_grid = np.meshgrid(LONS, LATS)
+    to_map = Transformer.from_crs("EPSG:4326", create_lcc_mapping(AREA), always_xy=True)
     x, y = to_map.transform(lon_grid, lat_grid)
-    return x, y, len(lats), len(lons)
+    return x, y, len(LATS), len(LONS)
+
+
+def read_custom_binary_3d(path):
+    """(lat, lon, fields) of a 3-D custom binary file; lat and lon are (nrow, ncol), each
+    field (nz, nrow, ncol)."""
+    with open(path, "rb") as f:
+        ncol, nrow, nz, nvar = (int(v) for v in np.frombuffer(f.read(16), np.int32))
+        a = np.frombuffer(f.read(), np.float32).astype(np.float64)
+    lat = a[:nrow*ncol].reshape(nrow, ncol)
+    lon = a[nrow*ncol:2*nrow*ncol].reshape(nrow, ncol)
+    o = 2*nrow*ncol + ncol + nrow + nz
+    names = ["density", "uvel", "vvel", "wvel", "theta", "qv", "qc", "qr"][:nvar]
+    fields = {n: a[o + m*nz*nrow*ncol:o + (m+1)*nz*nrow*ncol].reshape(nz, nrow, ncol)
+              for m, n in enumerate(names)}
+    return lat, lon, fields
 
 
 class InTempDir(unittest.TestCase):
@@ -66,6 +84,40 @@ class TestDomainExtents(InTempDir):
         self.assertEqual(lo, [np.ceil(xmin + 50e3), np.ceil(ymin + 50e3), 0.0])
         self.assertEqual(hi, [np.floor(xmax - 50e3), np.floor(ymax - 50e3), 25000.0])
         self.assertEqual(sorted(os.listdir("Output")), ["domain_extents.txt"])  # no temporaries
+
+
+class TestWindRotation(InTempDir):
+    """An east wind and a north wind put on the ERF grid point along east and north there: at
+    the angle pyproj gives for the grid's rotation (its meridian convergence), unit speed."""
+
+    def winds(self, u, v, lon_offset=0.0):
+        from pyproj import Proj
+        x, y, nx, ny = projected_region()
+        nz = 3
+        ones = np.ones((nx, ny, nz))
+        z = np.broadcast_to(np.array([3000.0, 1500.0, 100.0]), (nx, ny, nz)).copy()   # top down
+        point_data = {"density": ones, "uvel": u*ones, "vvel": v*ones, "theta": 300*ones}
+        lcc = create_lcc_mapping(AREA)
+        write_erf_grid_files("t", "ic.bin", LATS, LONS + lon_offset, x, y, z, nx, ny, nz, [],
+                             lcc, point_data, lon_offset=lon_offset, vtk_dir=".")
+        lat, lon, f = read_custom_binary_3d("ic.bin")
+        convergence = np.radians(Proj(lcc).get_factors(lon, lat).meridian_convergence)
+        return f["uvel"], f["vvel"], np.broadcast_to(convergence, f["uvel"].shape)
+
+    def check(self, lon_offset):
+        u, v, gamma = self.winds(1.0, 0.0, lon_offset)        # east wind: along (cos g, sin g)
+        self.assertGreater(np.abs(gamma).max(), np.radians(5.0))   # the test can tell
+        np.testing.assert_allclose(u, np.cos(gamma), atol=2e-5)
+        np.testing.assert_allclose(v, np.sin(gamma), atol=2e-5)
+        u, v, gamma = self.winds(0.0, 1.0, lon_offset)        # north wind: along (-sin g, cos g)
+        np.testing.assert_allclose(u, -np.sin(gamma), atol=2e-5)
+        np.testing.assert_allclose(v, np.cos(gamma), atol=2e-5)
+
+    def test_era5_longitudes(self):
+        self.check(0.0)
+
+    def test_gfs_longitudes(self):
+        self.check(360.0)          # GFS longitudes run 0 to 360
 
 
 class TestGFSDownload(InTempDir):
