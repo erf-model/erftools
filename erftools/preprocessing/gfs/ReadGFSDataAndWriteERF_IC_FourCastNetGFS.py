@@ -11,7 +11,7 @@ from erftools.preprocessing import calculate_utm_zone
 from erftools.preprocessing import write_binary_vtk_structured_grid
 from erftools.preprocessing.gfs.IO import write_binary_vtk_cartesian
 from erftools.preprocessing.plotting import plot_1d
-from erftools.utils.microphysics import p_sat
+from erftools.utils.microphysics import p_sat, state_on_pressure_level
 from erftools.data import load_txt
 
 
@@ -126,6 +126,9 @@ def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 
 	# Convert pressure levels to numpy array for indexing
 	pressure_levels = np.array(pressure_levels)
+	if len(pressure_levels) != rh_3d_hr3.shape[0] or len(pressure_levels) != ght_3d_hr3.shape[0]:
+		raise ValueError(f"{file_path}: {len(pressure_levels)} temperature levels, but "
+						 f"{rh_3d_hr3.shape[0]} relative humidity and {ght_3d_hr3.shape[0]} height levels")
 
 
 	# Extract unique latitude and longitude values
@@ -199,8 +202,8 @@ def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 	uvel_3d = np.zeros((nx, ny, nz))
 	vvel_3d = np.zeros((nx, ny, nz))
 	#wvel_3d = np.zeros((nx, ny, nz))
-	#theta_3d = np.zeros((nx, ny, nz))
-	#qv_3d = np.zeros((nx, ny, nz))
+	theta_3d = np.zeros((nx, ny, nz))
+	qv_3d = np.zeros((nx, ny, nz))
 	#qc_3d = np.zeros((nx, ny, nz))
 	#qr_3d = np.zeros((nx, ny, nz))
 	rh_3d = np.zeros((nx, ny, nz))
@@ -257,6 +260,10 @@ def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 		rh_3d[:, :, k] = rh_at_lev
 		rh_val = rh_at_lev
 
+		# FourCastNet gives T and RH on pressure levels, so the pressure is the level's own
+		qv_3d[:, :, k], theta_3d[:, :, k], rhod_3d[:, :, k] = \
+			state_on_pressure_level(temp_at_lev, rh_val, pressure_levels[k])
+
 		print("Avg val is ", k, np.mean(z_grid[:,:,k]),  )
 
 		# Find indices of elements that are zero or less
@@ -278,11 +285,13 @@ def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 		#print(f"Temperature: {temp_3d[0,0,k]:.2f} K, Pressure: {pressure_3d[0,0,k]:.2f}, Geo height : {z_grid[0,0,k]:.2f} ")
 
 
+	# The fields ERF reads (wvel, qc and qr stay zero: FourCastNet doesn't give them)
 	scalars = {
+		 "density": rhod_3d,
 		 "uvel": uvel_3d,
 		 "vvel": vvel_3d,
-		 "rh": rh_3d,
-		 "temperature": temp_3d,
+		 "theta": theta_3d,
+		 "qv": qv_3d,
 	}
 
 
@@ -304,7 +313,7 @@ def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 
 	write_binary_vtk_structured_grid(output_vtk, x_grid, y_grid, z_grid,
 									 nz, k_to_delete, True,
-									 scalars, velocity)
+									 dict(scalars, rh=rh_3d, temperature=temp_3d), velocity)
 
 	write_binary_vtk_cartesian(datetime_str + "_" + forecast_hour, output_binary, domain_lats, domain_lons,
 							   x_grid, y_grid, z_grid,

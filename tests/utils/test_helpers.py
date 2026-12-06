@@ -15,7 +15,7 @@ except ImportError:  # running from a source checkout without an install
 
 from erftools.utils.projection import create_lcc_mapping, calculate_utm_zone
 from erftools.utils.latlon import find_latlon_indices
-from erftools.utils.microphysics import p_sat
+from erftools.utils.microphysics import p_sat, state_on_pressure_level
 
 
 class TestProjection(unittest.TestCase):
@@ -44,6 +44,20 @@ class TestMicrophysics(unittest.TestCase):
         self.assertAlmostEqual(ps[0], 6.112)                 # 0 C uses the ice form: 6.112
         self.assertAlmostEqual(ps[1], 23.3, delta=0.2)       # 20 C over water
         self.assertAlmostEqual(ps[2], 1.03, delta=0.02)      # -20 C over ice
+
+    def test_state_on_pressure_level(self):
+        temp = np.array([300.0, 250.0, 220.0])
+        rh = np.array([80.0, 50.0, -1.0])                     # negative RH counts as dry
+        p = np.array([1000.0, 500.0, 200.0])
+        qv, theta, rhod = state_on_pressure_level(temp, rh, p)
+        pv = 0.8 * p_sat(np.array([300.0]))[0]
+        self.assertAlmostEqual(qv[0], 0.622 * pv / (1000.0 - pv))
+        self.assertAlmostEqual(qv[0], 0.0181, delta=0.0003)  # about 18 g/kg at 27 C, 80%
+        self.assertEqual(qv[2], 0.0)
+        self.assertAlmostEqual(theta[0], 300.0)               # theta = T at 1000 hPa
+        self.assertAlmostEqual(theta[1], 250.0 * 2.0 ** (287.0 / 1004.5))
+        self.assertAlmostEqual(rhod[2], 20000.0 / (287.0 * 220.0))
+        self.assertAlmostEqual(rhod[0], 1.0e5 / (287.0 * 300.0 * (1.0 + 1.6 * qv[0])))
 
 
 if __name__ == "__main__":
