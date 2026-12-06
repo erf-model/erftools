@@ -5,7 +5,7 @@ longitudes are 0 to 360 degrees, so lon_offset = 360) and where they write the V
 """
 import os
 import tempfile
-from math import atan2, cos, sin
+from math import cos, sin
 
 import numpy as np
 from pyproj import Transformer
@@ -78,7 +78,8 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
 
     The ERF grid is the box find_erf_domain_extents finds, with ny x nx columns and the source
     levels (less k_to_delete, top down) plus a surface level.  Each field is interpolated
-    bilinearly in latitude and longitude; u and v are rotated onto the ERF grid's axes.
+    bilinearly in latitude and longitude; u and v are rotated onto the ERF grid's axes by the
+    angle of east at each ERF point.
     lon_offset is added to the ERF grid's longitudes to match the data's convention (360 for
     GFS's 0-360 degrees).
     """
@@ -119,10 +120,17 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
 
     transformer = Transformer.from_crs(lambert_conformal, "EPSG:4326", always_xy=True)
 
+    # The angle of east from the ERF grid's x axis at each ERF point, to rotate the winds:
+    # the direction of a short east-west segment through the point, projected
+    to_map = Transformer.from_crs("EPSG:4326", lambert_conformal, always_xy=True)
+    lon_pts, lat_pts = transformer.transform(x_grid_erf, y_grid_erf)
+    dlon = 1.0e-3
+    x_e, y_e = to_map.transform(lon_pts + dlon, lat_pts)
+    x_w, y_w = to_map.transform(lon_pts - dlon, lat_pts)
+    theta_erf = np.arctan2(y_e - y_w, x_e - x_w)
+
     uvel_3d = point_data["uvel"]
     vvel_3d = point_data["vvel"]
-
-    x1 = y1 = x2 = y2 = 0.0
 
     if point_data:
         for name, data in point_data.items():
@@ -146,18 +154,7 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
                     fx = (lon_offset + lon - lon0) / (lon1 - lon0)
                     fy = (lat - lat0) / (lat1 - lat0)
 
-                    # the direction of the source grid's x axis, to rotate the winds
-                    if i < nx_erf-1:
-                        x1 = x_grid[j, i]
-                        y1 = y_grid[j, i]
-                        x2 = x_grid[j, i+1]
-                        y2 = y_grid[j, i+1]
-                    elif i == nx_erf-1:
-                        x1 = x_grid[j, i-1]
-                        y1 = y_grid[j, i-1]
-                        x2 = x_grid[j, i]
-                        y2 = y_grid[j, i]
-                    theta = atan2(y2-y1, x2-x1)
+                    theta = theta_erf[j, i]
 
                     kcount = 1
                     for k in range(nz):
