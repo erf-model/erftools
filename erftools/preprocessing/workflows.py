@@ -29,17 +29,43 @@ ERA5_OUTPUT_DIRS = [
 ]
 
 
-def _era5():
-    """The ERA5 download and read steps (imported here: they need cdsapi and pygrib)."""
+ERA5_SOURCES = ("auto", "cds", "ncar")
+
+
+def have_cds_credentials():
+    """Whether cdsapi can find a CDS key: ~/.cdsapirc, or the CDSAPI_URL and CDSAPI_KEY
+    environment variables."""
+    return (os.path.exists(os.environ.get("CDSAPI_RC", os.path.expanduser("~/.cdsapirc")))
+            or ("CDSAPI_URL" in os.environ and "CDSAPI_KEY" in os.environ))
+
+
+def era5_surface_source(source="auto"):
+    """The source of the ERA5 surface data: "cds" (Copernicus, needs an account) or "ncar"
+    (NSF NCAR's public copy on AWS, a few months behind).  "auto" takes CDS when its key is
+    set up and NCAR otherwise."""
+    if source not in ERA5_SOURCES:
+        raise ValueError(f"source must be one of {', '.join(ERA5_SOURCES)}, not {source!r}")
+    if source == "auto":
+        return "cds" if have_cds_credentials() else "ncar"
+    return source
+
+
+def _era5(source="cds"):
+    """The ERA5 download and read steps (imported here: they need cdsapi or pygrib), with the
+    surface data from source ("cds" or "ncar")."""
     from erftools.preprocessing.era5 import Download_ERA5Data as d3
     from erftools.preprocessing.era5 import ReadERA5DataAndWriteERF_SurfBC as surf
     from erftools.preprocessing.era5.ReadERA5DataAndWriteERF_IC import ReadERA5_3DData
+    ncar = source == "ncar"
     return SimpleNamespace(
         case_time=d3.case_time, generate_timestamps=d3.generate_timestamps,
         grib_name=d3.era5_grib_name,
+        surface_name=lambda dt: surf.era5_surface_name(dt, source),
         download_3d=d3.Download_ERA5_Data, download_3d_series=d3.Download_ERA5_ForecastData,
-        download_surface=surf.Download_ERA5_SurfaceData,
-        download_surface_series=surf.Download_ERA5_ForecastSurfaceData,
+        download_surface=(surf.Download_ERA5_SurfaceData_NCAR if ncar
+                          else surf.Download_ERA5_SurfaceData),
+        download_surface_series=(surf.Download_ERA5_ForecastSurfaceData_NCAR if ncar
+                                 else surf.Download_ERA5_ForecastSurfaceData),
         read_3d=ReadERA5_3DData, read_surface=surf.ReadERA5_SurfaceData)
 
 
@@ -58,9 +84,13 @@ def _require(filenames):
         raise FileNotFoundError("expected downloaded files are missing: " + ", ".join(missing))
 
 
-def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True, comm=None):
+def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True, comm=None,
+             source="auto"):
     """ERA5 to ERF for the case in case_file: the surface files (Output/ERA5Data_Surface) and
     the initial-state and lateral-forcing files (Output/ERA5Data_3D), with VTK files of both.
+
+    source picks where the surface data come from (era5_surface_source): "cds", "ncar" or
+    "auto".  The pressure-level data still come from CDS only (erftools#84).
 
     One time by default; with forecast_hours and interval_hours, every interval_hours from the
     case's time to forecast_hours after it.  Under MPI (comm, or mpi4py's COMM_WORLD) the
@@ -69,7 +99,11 @@ def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True
     case = read_case_file(case_file)
     if (forecast_hours is None) != (interval_hours is None):
         raise ValueError("give forecast_hours and interval_hours together, or neither")
-    era5 = _era5()
+    source = era5_surface_source(source)
+    if not have_cds_credentials():
+        raise RuntimeError("ERA5's pressure-level data come only from the Copernicus CDS so far "
+                           "(erftools#84): set up a CDS key in ~/.cdsapirc")
+    era5 = _era5(source)
     comm = comm or comm_world()
     rank, size = comm.Get_rank(), comm.Get_size()
     lambert_conformal = create_lcc_mapping(case["area"])
@@ -77,7 +111,7 @@ def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True
     start = era5.case_time(case)
     times = ([start] if forecast_hours is None
              else era5.generate_timestamps(start, forecast_hours, interval_hours))
-    surface_files = [era5.grib_name("surf", t) for t in times]
+    surface_files = [era5.surface_name(t) for t in times]
     files_3d = [era5.grib_name("3d", t) for t in times]
 
     if rank == 0:

@@ -90,10 +90,11 @@ class TestCaseFile(InTempDir):
             self.assertIn(words, str(e.exception))
 
 
-def fake_era5(log):
+def fake_era5(log, source="cds"):
     """The ERA5 steps, recording their calls; the downloads touch the files they'd write."""
     def name(kind, dt):
-        return f"era5_{kind}_{dt.strftime('%Y%m%d_%H%M')}.grib"
+        ext = ".nc" if (kind == "surf" and source == "ncar") else ".grib"
+        return f"era5_{kind}_{dt.strftime('%Y%m%d_%H%M')}{ext}"
 
     def times(case_file, hours=None, interval=None):
         c = read_case_file(case_file)
@@ -110,7 +111,7 @@ def fake_era5(log):
     return SimpleNamespace(
         case_time=lambda c: datetime(c["year"], c["month"], c["day"], int(c["time"][:2])),
         generate_timestamps=lambda s, h, i: [s + timedelta(hours=x) for x in range(0, h + 1, i)],
-        grib_name=name,
+        grib_name=name, surface_name=lambda dt: name("surf", dt),
         download_3d=download("3d", False), download_3d_series=download("3d", True),
         download_surface=download("surf", False), download_surface_series=download("surf", True),
         read_3d=lambda f, lcc: log.append(("read_3d", f)),
@@ -118,11 +119,33 @@ def fake_era5(log):
 
 
 class TestERA5Workflow(InTempDir):
-    def run_era5(self, *args, comm=None, **kw):
+    def run_era5(self, *args, comm=None, cds=True, **kw):
         log = []
-        with mock.patch.object(workflows, "_era5", lambda: fake_era5(log)):
+        with mock.patch.object(workflows, "_era5", lambda source="cds": fake_era5(log, source)), \
+             mock.patch.object(workflows, "have_cds_credentials", lambda: cds):
             workflows.run_era5("case", *args, comm=comm or FakeComm(0, 1), **kw)
         return log
+
+    def test_ncar_surface(self):
+        log = self.run_era5(source="ncar")
+        self.assertEqual(log, [("download_surf",), ("read_surface", "era5_surf_20200826_0000.nc"),
+                               ("download_3d",), ("read_3d", "era5_3d_20200826_0000.grib")])
+
+    def test_auto_source(self):
+        with mock.patch.object(workflows, "have_cds_credentials", lambda: True):
+            self.assertEqual(workflows.era5_surface_source("auto"), "cds")
+            self.assertEqual(workflows.era5_surface_source("ncar"), "ncar")
+        with mock.patch.object(workflows, "have_cds_credentials", lambda: False):
+            self.assertEqual(workflows.era5_surface_source("auto"), "ncar")
+        with self.assertRaises(ValueError):
+            workflows.era5_surface_source("aws")
+
+    def test_no_cds_key_stops_before_downloading(self):
+        """The pressure-level data still need CDS (erftools#84)."""
+        with self.assertRaises(RuntimeError) as e:
+            self.run_era5(source="ncar", cds=False)
+        self.assertIn("~/.cdsapirc", str(e.exception))
+        self.assertFalse(os.path.exists("Output"))
 
     def test_one_time(self):
         os.makedirs("Output")
@@ -158,7 +181,8 @@ class TestERA5Workflow(InTempDir):
         log = []
         steps = fake_era5(log)
         steps.download_surface = lambda case_file: None         # downloads nothing
-        with mock.patch.object(workflows, "_era5", lambda: steps):
+        with mock.patch.object(workflows, "_era5", lambda source="cds": steps), \
+             mock.patch.object(workflows, "have_cds_credentials", lambda: True):
             with self.assertRaises(FileNotFoundError):
                 workflows.run_era5("case", comm=FakeComm(0, 1), write_map=False)
         self.assertEqual(log, [])
@@ -233,6 +257,10 @@ class TestCommands(InTempDir):
         args, kw = run.call_args
         self.assertEqual(args, ("case", 72, 3))
         self.assertTrue(kw["write_map"])
+        self.assertEqual(kw["source"], "auto")
+        with mock.patch.object(workflows, "run_era5") as run:
+            cli.era5_main(["case", "--source", "ncar"])
+        self.assertEqual(run.call_args[1]["source"], "ncar")
         code, err = self.exits(cli.era5_main, ["case", "--forecast-hours", "72"])
         self.assertEqual(code, 2)
         self.assertIn("go together", err)

@@ -1,0 +1,218 @@
+"""ERA5 surface fields from either source, in one form.
+
+Two sources give the same ERA5 fields:
+
+- ``"cds"``: the Copernicus Climate Data Store (needs an account and ``~/.cdsapirc``); erftools
+  downloads GRIB files (era5_surf_<time>.grib) and reads them with pygrib.
+- ``"ncar"``: NSF NCAR's copy of ERA5 (dataset ds633.0, https://doi.org/10.5065/BH6N-5N20),
+  public on AWS at s3://nsf-ncar-era5, no account needed; erftools reads the subset it needs
+  straight from the global netCDF files and saves it (era5_surf_<time>.nc).  It lags CDS by a
+  few months.
+
+Either way the fields come back as a dict (see surface_fields): the time, ascending latitudes
+and longitudes (degrees, longitudes in [-180, 180)), and each field as a (lat, lon) masked
+array, masked where ERA5 has no value (SST over land).
+"""
+import os
+from datetime import datetime, timedelta
+
+import numpy as np
+
+# erftools' names for the surface fields, and ERA5's
+SURFACE_FIELDS = {
+    "sea_surf_temp": "sea_surface_temperature",   # K
+    "surf_sen_hf": "surface_sensible_heat_flux",  # J m-2, accumulated over the hour
+    "surf_lat_hf": "surface_latent_heat_flux",    # J m-2, accumulated over the hour
+    "fric_vel": "friction_velocity",              # m s-1
+    "ls_mask": "land_sea_mask",                   # 0-1
+    "surf_pres": "surface_pressure",              # Pa
+}
+# their GRIB short names (pygrib's grb.shortName); the long names change (CDS now calls the
+# fluxes "Time-integrated surface sensible heat net flux", ...), the short names don't
+GRIB_NAMES = {
+    "sea_surf_temp": "sst",
+    "surf_sen_hf": "sshf",
+    "surf_lat_hf": "slhf",
+    "fric_vel": "zust",
+    "ls_mask": "lsm",
+    "surf_pres": "sp",
+}
+FILL_ABOVE = 1.0e19   # ERA5's fill value is 9.999e20 in both sources
+
+
+def surface_fields(time, lats, lons, fields):
+    """The source-independent form: lats and lons are made ascending (longitudes in
+    [-180, 180)) and each (lat, lon) field reordered to match and masked where it has no
+    value (masked, NaN or fill)."""
+    lats = np.asarray(lats, dtype=np.float64)
+    lons = (np.asarray(lons, dtype=np.float64) + 180.0) % 360.0 - 180.0
+    jo, io = np.argsort(lats), np.argsort(lons)
+    out = {"time": time, "lats": lats[jo], "lons": lons[io]}
+    for name, f in fields.items():
+        f = np.ma.asarray(f, dtype=np.float64)
+        f = np.ma.masked_where(~np.isfinite(f.filled(np.nan)) | (np.abs(f.filled(0.0)) > FILL_ABOVE), f)
+        out[name] = f[jo][:, io]
+    return out
+
+
+# ------------------------------------------------------------------------------------------
+# CDS: GRIB
+# ------------------------------------------------------------------------------------------
+
+def read_surface_grib(path):
+    """The surface fields in a GRIB file downloaded from CDS."""
+    import pygrib
+    fields, lats, lons, time = {}, None, None, None
+    with pygrib.open(path) as grbs:
+        for grb in grbs:
+            name = next((k for k, g in GRIB_NAMES.items() if g == grb.shortName), None)
+            if name is None:
+                continue
+            if name == "sea_surf_temp":
+                # an analysis field, so its date and time are the valid time (the fluxes and
+                # friction velocity carry their forecast's start)
+                time = datetime(grb.year, grb.month, grb.day, grb.hour, getattr(grb, "minute", 0))
+            if lats is None:
+                lat2, lon2 = grb.latlons()
+                lats, lons = lat2[:, 0], lon2[0, :]
+            fields[name] = grb.values   # a masked array where the field has a bitmap (SST)
+    missing = [k for k in SURFACE_FIELDS if k not in fields]
+    if missing:
+        raise ValueError(f"{path}: no {', '.join(missing)}")
+    return surface_fields(time, lats, lons, fields)
+
+
+# ------------------------------------------------------------------------------------------
+# NCAR (ds633.0 on AWS): netCDF, read remotely
+# ------------------------------------------------------------------------------------------
+
+NCAR_URL = "https://nsf-ncar-era5.s3.amazonaws.com"
+# erftools name -> (stream, parameter code, netCDF variable)
+NCAR_VARS = {
+    "sea_surf_temp": ("an.sfc", "128_034_sstk", "SSTK"),
+    "surf_pres": ("an.sfc", "128_134_sp", "SP"),
+    "surf_sen_hf": ("fc.sfc.accumu", "128_146_sshf", "SSHF"),
+    "surf_lat_hf": ("fc.sfc.accumu", "128_147_slhf", "SLHF"),
+    "fric_vel": ("fc.sfc.instan", "228_003_zust", "ZUST"),
+    "ls_mask": ("invariant", "128_172_lsm", "LSM"),
+}
+
+
+def _fmt(t):
+    return t.strftime("%Y%m%d%H")
+
+
+def ncar_forecast_step(time):
+    """The forecast that gives the value valid at time: ERA5's forecasts start at 06 and 18 UTC
+    and NCAR keeps hours 1 to 12 of each.  Returns (initial time, forecast hour)."""
+    step = (time.hour - 6) % 12 or 12
+    return time - timedelta(hours=step), step
+
+
+def ncar_file(name, time):
+    """The NCAR file holding erftools field name at time, and the time to look up in it (the
+    valid time, or for forecast fields the forecast's initial time)."""
+    stream, code, _ = NCAR_VARS[name]
+    if stream == "invariant":
+        start = datetime(1979, 1, 1)
+        return f"e5.oper.invariant/197901/e5.oper.invariant.{code}.ll025sc.{_fmt(start)}_{_fmt(start)}.nc", start
+    if stream == "an.sfc":
+        first = time.replace(day=1, hour=0)
+        nxt = (first + timedelta(days=32)).replace(day=1)
+        last = nxt - timedelta(hours=1)
+        return (f"e5.oper.an.sfc/{first:%Y%m}/e5.oper.an.sfc.{code}.ll025sc."
+                f"{_fmt(first)}_{_fmt(last)}.nc", time)
+    # forecast fields: half-month files by initial time, [1st 06 UTC, 16th 06 UTC) and
+    # [16th 06 UTC, 1st of the next month 06 UTC)
+    init, _ = ncar_forecast_step(time)
+    mid = init.replace(day=16, hour=6)
+    if init < init.replace(day=1, hour=6):     # before the month's first forecast
+        prev = (init.replace(day=1) - timedelta(days=1))
+        start, end = prev.replace(day=16, hour=6), init.replace(day=1, hour=6)
+    elif init < mid:
+        start, end = init.replace(day=1, hour=6), mid
+    else:
+        start, end = mid, (init.replace(day=1) + timedelta(days=32)).replace(day=1, hour=6)
+    return (f"e5.oper.{stream}/{start:%Y%m}/e5.oper.{stream}.{code}.ll025sc."
+            f"{_fmt(start)}_{_fmt(end)}.nc", init)
+
+
+def _area_indices(lat, lon, area):
+    """Index ranges of the ERA5 global grid (latitudes 90 to -90, longitudes 0 to 359.75)
+    inside area = [lat_max, lon_min, lat_min, lon_max], ends included as CDS includes them;
+    longitudes as one or two (if the area crosses 0 degrees) slices."""
+    lat_max, lon_min, lat_min, lon_max = area
+    eps = 1.0e-6
+    j = np.where((lat <= lat_max + eps) & (lat >= lat_min - eps))[0]
+    want = np.arange(lon_min, lon_max + eps, lon[1] - lon[0])
+    i = np.rint((want % 360.0) / (lon[1] - lon[0])).astype(int) % lon.size
+    breaks = np.where(np.diff(i) != 1)[0]
+    pieces = np.split(i, breaks + 1)
+    return slice(j[0], j[-1] + 1), [slice(p[0], p[-1] + 1) for p in pieces]
+
+
+def _times(var_name, ds):
+    import netCDF4
+    t = ds[var_name]
+    return [datetime(*d.timetuple()[:6]) for d in netCDF4.num2date(t[:], t.units)]
+
+
+def read_surface_ncar(time, area, base_url=NCAR_URL):
+    """The surface fields at time (a datetime, on the hour) inside area = [lat_max, lon_min,
+    lat_min, lon_max], read from NCAR's copy of ERA5."""
+    import netCDF4
+    fields, lats, lons = {}, None, None
+    for name, (stream, _, var) in NCAR_VARS.items():
+        path, key = ncar_file(name, time)
+        try:
+            ds = netCDF4.Dataset(f"{base_url}/{path}#mode=bytes")
+        except OSError as e:
+            raise FileNotFoundError(
+                f"NCAR's ERA5 copy has no {path} (for {time:%Y-%m-%d %H:%M}); it lags CDS by a few "
+                "months, so recent dates need source='cds'") from e
+        with ds:
+            jsl, isl = _area_indices(ds["latitude"][:], ds["longitude"][:], area)
+            if stream.startswith("fc."):
+                n = _times("forecast_initial_time", ds).index(key)
+                step = list(ds["forecast_hour"][:]).index(ncar_forecast_step(time)[1])
+                lead = (n, step)
+            elif stream == "invariant":
+                lead = (0,)
+            else:
+                lead = (_times("time", ds).index(key),)
+            fields[name] = np.ma.concatenate([ds[var][lead + (jsl, s)] for s in isl], axis=1)
+            if lats is None:
+                lats = ds["latitude"][jsl]
+                lons = np.concatenate([ds["longitude"][s] for s in isl])
+    return surface_fields(time, lats, lons, fields)
+
+
+def save_surface_fields(f, path):
+    """Save surface fields (as from read_surface_ncar) as netCDF, written under a temporary
+    name so an interrupted save isn't taken for a complete one."""
+    import netCDF4
+    with netCDF4.Dataset(path + ".part", "w") as ds:
+        ds.createDimension("latitude", f["lats"].size)
+        ds.createDimension("longitude", f["lons"].size)
+        ds.time = f["time"].strftime("%Y-%m-%d %H:%M")
+        ds.source = "ERA5 from NSF NCAR ds633.0 (https://doi.org/10.5065/BH6N-5N20)"
+        ds.createVariable("latitude", "f8", ("latitude",))[:] = f["lats"]
+        ds.createVariable("longitude", "f8", ("longitude",))[:] = f["lons"]
+        for name in SURFACE_FIELDS:
+            v = ds.createVariable(name, "f8", ("latitude", "longitude"), fill_value=9.999e20)
+            v[:] = f[name]
+    os.replace(path + ".part", path)
+
+
+def read_surface_netcdf(path):
+    """Surface fields saved by save_surface_fields."""
+    import netCDF4
+    with netCDF4.Dataset(path) as ds:
+        time = datetime.strptime(ds.time, "%Y-%m-%d %H:%M")
+        fields = {name: ds[name][:] for name in SURFACE_FIELDS}
+        return surface_fields(time, ds["latitude"][:], ds["longitude"][:], fields)
+
+
+def read_surface_file(path):
+    """The surface fields in a file erftools downloaded: GRIB (CDS) or netCDF (NCAR)."""
+    return read_surface_netcdf(path) if path.endswith(".nc") else read_surface_grib(path)

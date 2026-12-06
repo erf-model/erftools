@@ -1,4 +1,3 @@
-import cdsapi
 import os
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
@@ -89,6 +88,7 @@ def Download_ERA5_ForecastData(inputs_file, forecast_time, interval):
     rank = comm.Get_rank()
     size = comm.Get_size()
 
+    import cdsapi
     cds_client = cdsapi.Client()
     filenames = []
 
@@ -170,5 +170,6 @@ def Download_ERA5_Data(inputs):
 
     # Download data, unless it's already here
     filename = era5_grib_name("3d", case_time(user_inputs))
+    import cdsapi
     download_one_timestep(cdsapi.Client(), dataset, request, filename, 0)
     return filename, area
