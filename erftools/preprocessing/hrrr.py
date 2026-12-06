@@ -583,6 +583,8 @@ class NativeHRRR(object):
         # these only vary with height, no horizontal interp needed
         inp['C1H'] = self.ds['C1H'].astype(dtype)
         inp['C2H'] = self.ds['C2H'].astype(dtype)
+        inp['C1F'] = self.ds['C1F'].astype(dtype)
+        inp['C2F'] = self.ds['C2F'].astype(dtype)
         inp['RDNW'] = self.ds['RDNW'].astype(dtype)
 
         # add time dimension
@@ -635,7 +637,9 @@ class NativeHRRR(object):
         input grid points on the specified boundary
 
         This is a stripped down version of to_wrfinput but with mass-
-        weighting for the field variables
+        weighting for the field variables. It holds the boundary values at
+        this snapshot's time only; combine_wrfbdy joins the snapshots into a
+        wrfbdy file with the tendencies ERF needs.
         """
         ib = {
             'lo': slice(0,bdy_width),
@@ -761,7 +765,54 @@ class NativeHRRR(object):
                         # hi sides outermost-first, see MU above
                         fld = fld.isel(bdy_width=slice(None, None, -1))
                     ds[f'{varn}_{bname}'] = fld.expand_dims('Time',axis=0)
+        # T_B* is moist potential temperature (see above); without this attribute ERF
+        # takes it as dry
+        ds.attrs['USE_THETA_M'] = 1
         return ds
+
+
+WRFBDY_THIS_TIME = 'md___thisbdytimee_x_t_d_o_m_a_i_n_m_e_t_a_data_'
+WRFBDY_NEXT_TIME = 'md___nextbdytimee_x_t_d_o_m_a_i_n_m_e_t_a_data_'
+
+
+def combine_wrfbdy(snapshots):
+    """Join the single-time datasets from to_wrfbdy into a wrfbdy file
+
+    As WRF's real.exe does, record n holds the boundary values X_B* at time n
+    and the tendencies X_BT* = (X_B*[n+1] - X_B*[n]) / interval, so N
+    snapshots, equally spaced in time, give N - 1 records that span the N
+    times. ERF reads each later boundary time from the record before it and
+    its tendencies, so it needs the tendencies at every record.
+
+    ERF also requires the column pressure perturbation PC_B*, which it does
+    not use; it is written as zero.
+    """
+    if len(snapshots) < 2:
+        raise ValueError('combine_wrfbdy needs at least two snapshots to form tendencies')
+    ds = xr.concat(snapshots, 'Time')
+    ds = ds.drop_vars(list(ds.coords))
+    for side in ('BXS', 'BXE', 'BYS', 'BYE'):
+        if f'PC_{side}' not in ds:
+            ds[f'PC_{side}'] = 0.0 * ds[f'MU_{side}']
+    times = [t.decode() if isinstance(t, bytes) else str(t) for t in ds['Times'].values]
+    epoch = np.array([np.datetime64(t.replace('_', 'T'), 's') for t in times])
+    steps = np.diff(epoch).astype(float)
+    if np.any(steps <= 0) or np.any(steps != steps[0]):
+        raise ValueError(f'wrfbdy snapshots must be equally spaced in time, got {times}')
+    interval = steps[0]
+
+    bdy_vars = [v for v in ds.data_vars
+                if v.rsplit('_', 1)[-1] in ('BXS', 'BXE', 'BYS', 'BYE')]
+    out = ds.isel(Time=slice(0, -1))
+    for varn in bdy_vars:
+        prefix, side = varn.rsplit('_', 1)
+        tend = (ds[varn].isel(Time=slice(1, None)).values
+                - ds[varn].isel(Time=slice(0, -1)).values) / interval
+        out[f'{prefix}_BT{side[1:]}'] = (ds[varn].dims, tend.astype(ds[varn].dtype))
+    out[WRFBDY_THIS_TIME] = ('Time', ds['Times'].values[:-1])
+    out[WRFBDY_NEXT_TIME] = ('Time', ds['Times'].values[1:])
+    out.attrs = dict(snapshots[0].attrs)
+    return out
 
 
 def get_mass_weighted(varname,ds,**dims):
