@@ -93,7 +93,7 @@ class TestCaseFile(InTempDir):
 def fake_era5(log, source="cds"):
     """The ERA5 steps, recording their calls; the downloads touch the files they'd write."""
     def name(kind, dt):
-        ext = ".nc" if (kind == "surf" and source == "ncar") else ".grib"
+        ext = ".nc" if source == "ncar" else ".grib"
         return f"era5_{kind}_{dt.strftime('%Y%m%d_%H%M')}{ext}"
 
     def times(case_file, hours=None, interval=None):
@@ -111,7 +111,7 @@ def fake_era5(log, source="cds"):
     return SimpleNamespace(
         case_time=lambda c: datetime(c["year"], c["month"], c["day"], int(c["time"][:2])),
         generate_timestamps=lambda s, h, i: [s + timedelta(hours=x) for x in range(0, h + 1, i)],
-        grib_name=name, surface_name=lambda dt: name("surf", dt),
+        name_3d=lambda dt: name("3d", dt), surface_name=lambda dt: name("surf", dt),
         download_3d=download("3d", False), download_3d_series=download("3d", True),
         download_surface=download("surf", False), download_surface_series=download("surf", True),
         read_3d=lambda f, lcc: log.append(("read_3d", f)),
@@ -126,24 +126,28 @@ class TestERA5Workflow(InTempDir):
             workflows.run_era5("case", *args, comm=comm or FakeComm(0, 1), **kw)
         return log
 
-    def test_ncar_surface(self):
-        log = self.run_era5(source="ncar")
+    def test_ncar(self):
+        """NCAR needs no CDS key."""
+        log = self.run_era5(source="ncar", cds=False)
         self.assertEqual(log, [("download_surf",), ("read_surface", "era5_surf_20200826_0000.nc"),
-                               ("download_3d",), ("read_3d", "era5_3d_20200826_0000.grib")])
+                               ("download_3d",), ("read_3d", "era5_3d_20200826_0000.nc")])
+
+    def test_auto_without_cds_key_is_ncar(self):
+        log = self.run_era5(cds=False)
+        self.assertEqual(log[-1], ("read_3d", "era5_3d_20200826_0000.nc"))
 
     def test_auto_source(self):
         with mock.patch.object(workflows, "have_cds_credentials", lambda: True):
-            self.assertEqual(workflows.era5_surface_source("auto"), "cds")
-            self.assertEqual(workflows.era5_surface_source("ncar"), "ncar")
+            self.assertEqual(workflows.era5_source("auto"), "cds")
+            self.assertEqual(workflows.era5_source("ncar"), "ncar")
         with mock.patch.object(workflows, "have_cds_credentials", lambda: False):
-            self.assertEqual(workflows.era5_surface_source("auto"), "ncar")
+            self.assertEqual(workflows.era5_source("auto"), "ncar")
         with self.assertRaises(ValueError):
-            workflows.era5_surface_source("aws")
+            workflows.era5_source("aws")
 
-    def test_no_cds_key_stops_before_downloading(self):
-        """The pressure-level data still need CDS (erftools#84)."""
+    def test_cds_without_key_stops_before_downloading(self):
         with self.assertRaises(RuntimeError) as e:
-            self.run_era5(source="ncar", cds=False)
+            self.run_era5(source="cds", cds=False)
         self.assertIn("~/.cdsapirc", str(e.exception))
         self.assertFalse(os.path.exists("Output"))
 

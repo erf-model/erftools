@@ -173,3 +173,44 @@ def Download_ERA5_Data(inputs):
     import cdsapi
     download_one_timestep(cdsapi.Client(), dataset, request, filename, 0)
     return filename, area
+
+
+def era5_3d_name(dt, source):
+    """The file erftools saves the pressure-level fields at dt in: GRIB from CDS, netCDF from
+    NCAR."""
+    name = era5_grib_name("3d", dt)
+    return name[:-len(".grib")] + ".nc" if source == "ncar" else name
+
+
+def fetch_ncar_3d(dt, area, idx=0):
+    """Read the pressure-level fields at dt inside area from NCAR's copy and save them, unless
+    the file is already here."""
+    from erftools.preprocessing.era5.pressure_sources import read_pressure_ncar, save_pressure_fields
+    fname = era5_3d_name(dt, "ncar")
+    if os.path.exists(fname):
+        print(f"[{idx}] Skipping existing: {fname}")
+        return fname
+    print(f"[{idx}] Reading {fname} from NCAR's ERA5 copy ...")
+    save_pressure_fields(read_pressure_ncar(dt, area), fname)
+    print(f"[{idx}] Done: {fname}")
+    return fname
+
+
+def Download_ERA5_Data_NCAR(inputs):
+    """As Download_ERA5_Data, from NCAR's copy of ERA5."""
+    user_inputs = read_user_input(inputs)
+    area = user_inputs["area"]
+    return fetch_ncar_3d(case_time(user_inputs), area), area
+
+
+def Download_ERA5_ForecastData_NCAR(inputs_file, forecast_time, interval):
+    """As Download_ERA5_ForecastData, from NCAR's copy of ERA5; the times are shared out among
+    the ranks."""
+    user_inputs = read_user_input(inputs_file)
+    area = user_inputs["area"]
+    comm = comm_world()
+    rank, size = comm.Get_rank(), comm.Get_size()
+    timestamps = generate_timestamps(case_time(user_inputs), forecast_time, interval)
+    filenames = [fetch_ncar_3d(dt, area, idx)
+                 for idx, dt in enumerate(timestamps) if idx % size == rank]
+    return filenames, area

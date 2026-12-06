@@ -14,10 +14,10 @@ def era5_parser():
     p = argparse.ArgumentParser(
         prog="era5_to_erf",
         description="Download ERA5 data for a case and write ERF's initial-state, lateral-"
-                    "forcing and surface files (custom binary) under ./Output.  Needs a "
-                    "Copernicus CDS account (~/.cdsapirc) for the pressure-level data; the "
-                    "surface data can also come from NSF NCAR's public copy (--source).  Run under mpirun/srun to share the "
-                    "work among ranks (needs mpi4py).",
+                    "forcing and surface files (custom binary) under ./Output, from the "
+                    "Copernicus CDS (needs an account and ~/.cdsapirc) or NSF NCAR's public "
+                    "copy (no account; --source).  Run under mpirun/srun to share the work "
+                    "among ranks (needs mpi4py).",
         epilog="example:  srun -n 32 era5_to_erf input_for_Henri --forecast-hours 72 "
                "--interval-hours 3")
     p.add_argument("case_file", help=CASE_FILE_HELP)
@@ -28,9 +28,9 @@ def era5_parser():
     p.add_argument("--no-map", action="store_true",
                    help="don't write the US state borders map (USMap_LambertProj.vtk)")
     p.add_argument("--source", choices=["auto", "cds", "ncar"], default="auto",
-                   help="where the surface data come from: cds (Copernicus), ncar (NSF NCAR's "
-                        "public copy on AWS, a few months behind) or auto (cds when ~/.cdsapirc "
-                        "exists, else ncar; the default)")
+                   help="where the data come from: cds (Copernicus), ncar (NSF NCAR's public "
+                        "copy, a few months behind) or auto (cds when ~/.cdsapirc exists, else "
+                        "ncar; the default)")
     return p
 
 

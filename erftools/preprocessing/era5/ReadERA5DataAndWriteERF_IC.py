@@ -1,4 +1,3 @@
-import pygrib
 import numpy as np
 import struct
 from pyproj import Proj, Transformer, CRS
@@ -13,6 +12,7 @@ from erftools.preprocessing.era5.IO import write_binary_vtk_cartesian
 from erftools.preprocessing.plotting import plot_1d
 from erftools.utils.microphysics import p_sat
 from erftools.data import load_txt
+from erftools.preprocessing.era5.pressure_sources import PRESSURE_FIELDS, read_pressure_file
 
 
 
@@ -20,98 +20,36 @@ from erftools.data import load_txt
 from erftools.constants import CONST_GRAV as const_g
 
 def ReadERA5_3DData(file_path, lambert_conformal):
-    # Open the GRIB2 file
-    pressure_levels = []
-    ght_3d_hr3 = []
-    temp_3d_hr3 = []
-    uvel_3d_hr3 = []
-    vvel_3d_hr3 = []
-    wvel_3d_hr3 = []
-    qv_3d_hr3 = []
-    qc_3d_hr3 = []
-    qr_3d_hr3 = []
-    rh_3d_hr3 = []
-    theta_3d_hr3 = []
-    vort_3d_hr3 = []
-    pressure_3d_hr3 = []
-    lats, lons = None, None  # To store latitude and longitude grids
+    """Write ERF's initial-state file and VTK files from a pressure-level file erftools
+    downloaded: GRIB from CDS or netCDF from NCAR."""
+    write_pressure_fields(read_pressure_file(file_path), lambert_conformal)
 
-    printed_time = False
 
-    date_time_forecast_str = ""
+def write_pressure_fields(fields, lambert_conformal):
+    """Write ERF's initial-state file (Output/ERA5Data_3D) and VTK files from pressure-level
+    fields in the form of pressure_sources."""
+    missing = [k for k in PRESSURE_FIELDS if np.ma.is_masked(fields[k])]
+    if missing:
+        raise ValueError(f"ERA5 pressure-level data with missing values: {', '.join(missing)}")
+    t = fields["time"]
+    print(f"Date: {t:%Y-%m-%d}, Time: {t:%H:%M} UTC")
+    date_time_forecast_str = t.strftime("%Y_%m_%d_%H_%M")
+    print(f"Datetime string: {date_time_forecast_str}")
 
-    with pygrib.open(file_path) as grbs:
-        for grb in grbs:
+    def north_first(name):   # (level, lat, lon), latitudes from north to south
+        return np.ma.getdata(fields[name])[:, ::-1, :]
 
-            if not printed_time:
-                year = grb.year
-                month = grb.month
-                day = grb.day
-                hour = grb.hour
-
-                minute = grb.minute if hasattr(grb, 'minute') else 0
-                print(f"Date: {year}-{month:02d}-{day:02d}, Time: {hour:02d}:{minute:02d} UTC")
-                date_time_forecast_str = f"{year:04d}_{month:02d}_{day:02d}_{hour:02d}_{minute:02d}"
-                print(f"Datetime string: {date_time_forecast_str}")
-                printed_time = True
-
-            #print(f"Variable: {grb.name}, Level: {grb.level}, Units: {grb.parameterUnits}")
-            if "Temperature" in grb.name:
-                # Append temperature values
-                temp_3d_hr3.append(grb.values)
-
-                # Append pressure level
-                pressure_levels.append(grb.level)
-
-            if "Geopotential" in grb.name:
-                ght_3d_hr3.append(grb.values)
-
-            if "Potential temperature" in grb.name:
-                theta_3d_hr3.append(grb.values)
-
-            if "Pressure" in grb.name:
-                pressure_3d_hr3.append(grb.values)
-
-            if "U component of wind" in grb.name:
-                uvel_3d_hr3.append(grb.values)
-
-            if "V component of wind" in grb.name:
-                vvel_3d_hr3.append(grb.values)
-
-            if "Vertical velocity" in grb.name:
-                wvel_3d_hr3.append(grb.values)
-
-            if "Specific humidity" in grb.name:
-                qv_3d_hr3.append(grb.values)
-
-            if "Specific cloud liquid water content" in grb.name:
-                qc_3d_hr3.append(grb.values)
-
-            if "Specific rain water content" in grb.name:
-                qr_3d_hr3.append(grb.values)
-
-            if "Relative humidity" in grb.name:
-                rh_3d_hr3.append(grb.values)
-
-            if "Vorticity (relative)" in grb.name:
-                vort_3d_hr3.append(grb.values)
-
-            # Retrieve latitude and longitude grids (once)
-            if lats is None or lons is None:
-                lats, lons = grb.latlons()
-
-    # Stack into a 3D array (level, lat, lon)
-    ght_3d_hr3 = np.stack(ght_3d_hr3, axis=0)
-    uvel_3d_hr3 = np.stack(uvel_3d_hr3, axis=0)
-    vvel_3d_hr3 = np.stack(vvel_3d_hr3, axis=0)
-    wvel_3d_hr3 = np.stack(wvel_3d_hr3, axis=0)
-    #theta_3d_hr3 = np.stack(theta_3d_hr3, axis=0)
-    qv_3d_hr3 = np.stack(qv_3d_hr3, axis=0)
-    qc_3d_hr3 = np.stack(qc_3d_hr3, axis=0)
-    qr_3d_hr3 = np.stack(qr_3d_hr3, axis=0)
-    rh_3d_hr3 = np.stack(rh_3d_hr3, axis=0)
-    temp_3d_hr3 = np.stack(temp_3d_hr3, axis=0)
-    vort_3d_hr3 = np.stack(vort_3d_hr3, axis=0)
+    pressure_levels = fields["levels"]
+    ght_3d_hr3 = north_first("z")
+    temp_3d_hr3 = north_first("t")
+    uvel_3d_hr3 = north_first("u")
+    vvel_3d_hr3 = north_first("v")
+    wvel_3d_hr3 = north_first("w")
+    qv_3d_hr3 = north_first("q")
+    qc_3d_hr3 = north_first("clwc")
+    qr_3d_hr3 = north_first("crwc")
+    rh_3d_hr3 = north_first("r")
+    vort_3d_hr3 = north_first("vo")
 
     #pressure_3d_hr3 = np.stack(pressure_3d_hr3, axis=0)
     # Get the size of each dimension
@@ -122,19 +60,14 @@ def ReadERA5_3DData(file_path, lambert_conformal):
     print(f"Size of dimension 2: {dim2}")
     print(f"Size of dimension 3: {dim3}")
 
-    # Convert pressure levels to numpy array for indexing
-    pressure_levels = np.array(pressure_levels)
     nz = len(pressure_levels)
     if nz != 37:
-        raise ValueError(f"{file_path}: {nz} temperature levels; the ERA5 reader expects the 37 "
-                         "pressure levels of the ERA5 download")
+        raise ValueError(f"{nz} pressure levels; the ERA5 reader expects the 37 pressure levels "
+                         "of the ERA5 download")
 
-    print("The number of lats and lons are levels are %d, %d, %d"%(lats.shape[0], lats.shape[1], nz));
-
-
-    # Extract unique latitude and longitude values
-    unique_lats = np.unique(lats[:, 0])  # Take the first column for unique latitudes
-    unique_lons = np.unique(lons[0, :])  # Take the first row for unique longitudes
+    unique_lats = fields["lats"]
+    unique_lons = fields["lons"]
+    print("The number of lats and lons are levels are %d, %d, %d"%(unique_lats.size, unique_lons.size, nz));
 
     print("Min max lat lons are ", unique_lats[0], unique_lats[-1], unique_lons[0], unique_lons[-1]);
 

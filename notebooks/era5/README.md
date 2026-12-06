@@ -2,14 +2,19 @@
 
 `era5_to_erf` writes the initial condition file, the lateral forcing files and the surface
 flux files for an ERF simulation (hurricanes, for example) from ERA5 data.  It is installed
-with erftools (`pip install "erftools[grib]"`; add `performance` for MPI).
+with erftools (`pip install erftools`; add `[grib]` for CDS and `[performance]` for MPI).
 
-1. Follow the steps at https://cds.climate.copernicus.eu/how-to-api to create a free account
-   and the `~/.cdsapirc` file, to download ERA5 data.  The surface data can also come from
-   NSF NCAR's public copy of ERA5 on AWS (dataset ds633.0, https://doi.org/10.5065/BH6N-5N20),
-   with no account: `--source ncar`.  It runs a few months behind CDS, so recent dates need
-   CDS.  By default (`--source auto`) era5_to_erf uses CDS when `~/.cdsapirc` exists and NCAR
-   otherwise.  The pressure-level data still come from CDS only (erftools#84).
+1. Choose where the ERA5 data come from:
+   - NSF NCAR's copy of ERA5 (dataset ds633.0, https://doi.org/10.5065/BH6N-5N20), with no
+     account: `--source ncar`.  It is read through NCAR's THREDDS server, or the public copy on
+     AWS if that can't be reached.  It runs a few months behind CDS.
+   - The Copernicus Climate Data Store, for recent dates: `--source cds`.  Follow the steps at
+     https://cds.climate.copernicus.eu/how-to-api to create a free account and the
+     `~/.cdsapirc` file.
+
+   By default (`--source auto`) era5_to_erf uses CDS when `~/.cdsapirc` exists and NCAR
+   otherwise.  The two give the same ERF files, to the last bits of the data (GRIB from CDS is
+   packed, NCAR's netCDF is single precision).
 
 2. Give the year, month, day, time and the geographical area to download in a case file.
 For example, for August 26, 2020 at 00:00 (24 hour format):
@@ -30,8 +35,9 @@ for the case's time alone, or
 ```
 srun -n 32 era5_to_erf <case_file> --forecast-hours 72 --interval-hours 3
 ```
-for every 3 hours over 72 hours, on 32 MPI ranks.  Files already downloaded (`era5_3d_*.grib`,
-`era5_surf_*.grib`, or `era5_surf_*.nc` from NCAR) are not downloaded again, so a run can be repeated or resumed.
+for every 3 hours over 72 hours, on 32 MPI ranks.  Files already downloaded (`era5_3d_*.grib` and
+`era5_surf_*.grib` from CDS, `era5_3d_*.nc` and `era5_surf_*.nc` from NCAR) are not downloaded
+again, so a run can be repeated or resumed.
 `era5_to_erf --help` lists the options.
 
 4. The VTK files to look at the data are in `Output/VTK/3D` (3-D data) and
