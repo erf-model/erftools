@@ -150,8 +150,9 @@ def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True
 
 
 def run_gfs(case_file, forecast=False, product="forecast", write_map=True):
-    """GFS to ERF for the case in case_file: the initial-state file (Output/ERF_IC_*.bin) and
-    VTK files.
+    """GFS to ERF for the case in case_file: the initial-state file, or with forecast=True the
+    series of initial-state and lateral-forcing files, in Output/GFSData_3D (ERF_IC_*.bin),
+    and VTK files.
 
     By default the GFS analysis at the case's time (product "forecast", hour 0, or "final",
     the final analysis); with forecast=True, the forecast from it every 3 hours to 120 hours.
