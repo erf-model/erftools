@@ -79,6 +79,7 @@ erf_geog = "erftools.geog.cli:main"
 hrrr_diagnostics = "erftools.hrrr_diagnostics.cli:main"
 era5_to_erf = "erftools.preprocessing.cli:era5_main"
 gfs_to_erf = "erftools.preprocessing.cli:gfs_main"
+plot_arm = "erftools.observations.arm:main"
 
 [project.urls]
 Homepage = "https://erf.readthedocs.io/en/latest/"
