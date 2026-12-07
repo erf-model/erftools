@@ -178,6 +178,17 @@ plot_arm ARMData/ --outdir ARMPlots
 Downloading the data needs a free ARM account.  See
 [erftools/observations/README.md](erftools/observations/README.md).
 
+### An agent skill for real-data ERF runs
+[skills/erf-reanalysis-data](skills/erf-reanalysis-data/SKILL.md) is an
+[Agent Skill](https://agentskills.io). It lets an AI coding agent (Claude Code, Codex, Cursor
+and others):
+- choose between ERA5, GFS and HRRR for a case;
+- check that the data exist;
+- download and convert them with the commands above, or prepare them for WPS;
+- write the ERF inputs lines that point to the files.
+
+See [skills/README.md](skills/README.md) for how to install it.
+
 ### Postprocessing Data Logs
 Data logs are output with the `erf.data_log` param and can include time
 histories of surface conditions and planar averaged profiles (e.g., for
