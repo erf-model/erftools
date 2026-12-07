@@ -20,8 +20,8 @@ area: 50,-130,10,-50
   the area downloaded. The ERF domain is the largest box of the Lambert conformal projection
   that fits inside it, about 150 km in from its edges, and is written to
   `Output/domain_extents.txt`. Make the area larger than the domain wanted.
-- The area must not reach or cross 180° longitude: the readers put longitudes in
-  [-180, 180), so such a grid comes out broken (erftools#98). Use route 2 there.
+- An area across 180° longitude is written with lon_max past 180: `area: -10,160,-45,200` is
+  160 E to 160 W. (erftools older than erftools#104 gives a broken grid for such an area.)
 - Example case files: `notebooks/era5/input_for_*` and `notebooks/gfs/input_for_*` in erftools
   (Hurricanes Laura, Henri, Ida, Idalia, Fiona).
 
