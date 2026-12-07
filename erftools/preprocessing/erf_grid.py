@@ -11,7 +11,7 @@ import numpy as np
 from pyproj import Transformer
 
 from erftools.io import write_custom_binary_3d, write_binary_vtk_cartesian_file
-from erftools.utils.latlon import find_latlon_indices
+from erftools.utils.latlon import find_latlon_indices, lons_from
 
 
 def find_erf_domain_extents(x_grid, y_grid, nx, ny, extents_file=None):
@@ -92,6 +92,15 @@ def _domain_box(x_grid, y_grid, nx, ny):
     return xmin, xmax, ymin, ymax
 
 
+def _bilinear(data, row1, col1, k, fx, fy):
+    """Bilinear interpolation in data[row, col, k], rows north to south and columns west to
+    east: row1 and col1 are the point's northern row and eastern column, fx and fy its
+    fractions from the western column and the southern row (row1 + 1)."""
+    return (fy * fx * data[row1, col1, k] + fy * (1 - fx) * data[row1, col1 - 1, k]
+            + (1 - fy) * (1 - fx) * data[row1 + 1, col1 - 1, k]
+            + (1 - fy) * fx * data[row1 + 1, col1, k])
+
+
 def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, domain_lons,
                          x_grid, y_grid, z_grid, nx, ny, nz,
                          k_to_delete, lambert_conformal, point_data=None,
@@ -104,7 +113,9 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
     bilinearly in latitude and longitude; u and v are rotated onto the ERF grid's axes by the
     angle of east at each ERF point.
     lon_offset is added to the ERF grid's longitudes to match the data's convention (360 for
-    GFS's 0-360 degrees).
+    GFS's 0-360 degrees); a longitude is then taken as the same meridian within the data's
+    (domain_lons ascending, continuous past 180 degrees for an area that crosses it).  The
+    longitudes written for ERF are in [-180, 180].
     """
     xmin, xmax, ymin, ymax = find_erf_domain_extents(x_grid, y_grid, nx, ny, extents_file)
 
@@ -164,7 +175,8 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
             for j in range(ny_erf):
                 for i in range(nx_erf):
                     lon, lat = transformer.transform(x_grid_erf[j, i], y_grid_erf[j, i])
-                    lon_idx, lat_idx = find_latlon_indices(domain_lons, domain_lats, lon_offset+lon, lat)
+                    lon_d = float(lons_from(lon_offset + lon, domain_lons[0]))
+                    lon_idx, lat_idx = find_latlon_indices(domain_lons, domain_lats, lon_d, lat)
                     lat_erf[i, j, 0] = lat
                     lon_erf[i, j, 0] = lon
 
@@ -174,7 +186,7 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
                     lon1 = domain_lons[lon_idx]
 
                     # fractional distances
-                    fx = (lon_offset + lon - lon0) / (lon1 - lon0)
+                    fx = (lon_d - lon0) / (lon1 - lon0)
                     fy = (lat - lat0) / (lat1 - lat0)
 
                     theta = theta_erf[j, i]
@@ -188,17 +200,14 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
                         elif name == "longitude":
                             scalars_to_plot[name][i, j, kcount] = lon
                         elif name == "uvel" or name == "vvel":
-                            u_tmp = (fx*fy*uvel_3d[nx-1-lat_idx, lon_idx, nz-1-k] + fx*(1-fy)*uvel_3d[nx-1-lat_idx, lon_idx-1, nz-1-k] +
-                                     (1-fx)*(1-fy)*uvel_3d[nx-1-lat_idx+1, lon_idx-1, nz-1-k] + (1-fx)*fy*uvel_3d[nx-1-lat_idx+1, lon_idx, nz-1-k])
-                            v_tmp = (fx*fy*vvel_3d[nx-1-lat_idx, lon_idx, nz-1-k] + fx*(1-fy)*vvel_3d[nx-1-lat_idx, lon_idx-1, nz-1-k] +
-                                     (1-fx)*(1-fy)*vvel_3d[nx-1-lat_idx+1, lon_idx-1, nz-1-k] + (1-fx)*fy*vvel_3d[nx-1-lat_idx+1, lon_idx, nz-1-k])
+                            u_tmp = _bilinear(uvel_3d, nx-1-lat_idx, lon_idx, nz-1-k, fx, fy)
+                            v_tmp = _bilinear(vvel_3d, nx-1-lat_idx, lon_idx, nz-1-k, fx, fy)
                             if name == "uvel":
                                 scalars_to_plot[name][i, j, kcount] = u_tmp*cos(theta) - v_tmp*sin(theta)
                             else:
                                 scalars_to_plot[name][i, j, kcount] = u_tmp*sin(theta) + v_tmp*cos(theta)
                         else:
-                            scalars_to_plot[name][i, j, kcount] = (fx*fy*data[nx-1-lat_idx, lon_idx, nz-1-k] + fx*(1-fy)*data[nx-1-lat_idx, lon_idx-1, nz-1-k] +
-                                                                   (1-fx)*(1-fy)*data[nx-1-lat_idx+1, lon_idx-1, nz-1-k] + (1-fx)*fy*data[nx-1-lat_idx+1, lon_idx, nz-1-k])
+                            scalars_to_plot[name][i, j, kcount] = _bilinear(data, nx-1-lat_idx, lon_idx, nz-1-k, fx, fy)
                         kcount = kcount+1
 
                     # the surface level takes the values of the lowest level
