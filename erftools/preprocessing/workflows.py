@@ -149,13 +149,14 @@ def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True
     comm.Barrier()
 
 
-def run_gfs(case_file, forecast=False, product="forecast", write_map=True):
+def run_gfs(case_file, forecast=False, product="forecast", write_map=True, forecast_hours=None):
     """GFS to ERF for the case in case_file: the initial-state file, or with forecast=True the
     series of initial-state and lateral-forcing files, in Output/GFSData_3D (ERF_IC_*.bin),
     and VTK files.
 
     By default the GFS analysis at the case's time (product "forecast", hour 0, or "final",
-    the final analysis); with forecast=True, the forecast from it every 3 hours to 120 hours.
+    the final analysis); with forecast=True, the forecast from it every 3 hours to
+    forecast_hours (120 by default).
     """
     case = read_case_file(case_file)
     if forecast and product != "forecast":
@@ -168,7 +169,10 @@ def run_gfs(case_file, forecast=False, product="forecast", write_map=True):
         write_us_map(MAP_FILE, lambert_conformal)
 
     if forecast:
-        filenames, area = gfs.download_series(case_file)
+        if forecast_hours is None:
+            filenames, area = gfs.download_series(case_file)
+        else:
+            filenames, area = gfs.download_series(case_file, forecast_hours)
     else:
         filename, area = gfs.download(case_file, product)
         filenames = [filename]

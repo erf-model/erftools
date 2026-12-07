@@ -203,9 +203,9 @@ def fake_gfs(log):
         touch(name)
         return name, [50.0, -130.0, 10.0, -50.0]
 
-    def download_series(case_file):
-        names = [f"gfs.0p25.2020082600.f{h:03d}.grib2" for h in range(0, 123, 3)]
-        log.append(("download_series",))
+    def download_series(case_file, forecast_hours=120):
+        names = [f"gfs.0p25.2020082600.f{h:03d}.grib2" for h in range(0, forecast_hours + 1, 3)]
+        log.append(("download_series", forecast_hours))
         for n in names:
             touch(n)
         return names, [50.0, -130.0, 10.0, -50.0]
@@ -239,6 +239,12 @@ class TestGFSWorkflow(InTempDir):
         with self.assertRaises(ValueError):
             self.run_gfs(forecast=True, product="final")
 
+    def test_series_to_some_hours(self):
+        log = self.run_gfs(forecast=True, write_map=False, forecast_hours=24)
+        self.assertEqual(log[0], ("download_series", 24))
+        self.assertEqual([e[1] for e in log[1:]],
+                         [f"gfs.0p25.2020082600.f{h:03d}.grib2" for h in range(0, 25, 3)])
+
 
 class TestCommands(InTempDir):
     def exits(self, main, argv):
@@ -250,10 +256,18 @@ class TestCommands(InTempDir):
     def test_gfs(self):
         with mock.patch.object(workflows, "run_gfs") as run:
             cli.gfs_main(["case", "--forecast", "--no-map"])
-        run.assert_called_once_with("case", True, "forecast", write_map=False)
+        run.assert_called_once_with("case", True, "forecast", write_map=False,
+                                    forecast_hours=None)
+        with mock.patch.object(workflows, "run_gfs") as run:
+            cli.gfs_main(["case", "--forecast-hours", "24"])      # implies --forecast
+        run.assert_called_once_with("case", True, "forecast", write_map=True, forecast_hours=24)
         code, err = self.exits(cli.gfs_main, ["case", "--forecast", "--product", "final"])
         self.assertEqual(code, 2)
         self.assertIn("--forecast", err)
+        for bad in ("25", "0", "123"):
+            code, err = self.exits(cli.gfs_main, ["case", "--forecast-hours", bad])
+            self.assertEqual(code, 2)
+            self.assertIn("multiple of 3", err)
 
     def test_era5(self):
         with mock.patch.object(workflows, "run_era5") as run:
