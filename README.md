@@ -14,6 +14,18 @@ wrf_namelist_to_erf --help
 
 Please see the notebooks folder for more detailed examples.
 
+### Starting an ERF run from ERA5, GFS or HRRR data: the agent skill (recommended)
+The recommended way to start an ERF run from reanalysis or forecast data is
+[skills/erf-reanalysis-data](skills/erf-reanalysis-data/SKILL.md), an
+[Agent Skill](https://agentskills.io). It lets an AI coding agent (Claude Code, Codex, Cursor
+and others):
+- choose between ERA5, GFS and HRRR for a case;
+- check that the data exist;
+- download and convert them with the commands above, or prepare them for WPS;
+- write the ERF inputs lines that point to the files.
+
+See [skills/README.md](skills/README.md) for how to install it.
+
 ### Converting a WRF namelist into ERF inputs
 ```python
 from erftools.preprocessing import WRFInputDeck
@@ -138,6 +150,7 @@ Tests: `python tests/preprocessing/test_*.py` (`ERFTOOLS_HRRR_GRIB`, `ERFTOOLS_H
 and `ERFTOOLS_WRFINPUT` enable the tests on real files).
 
 ### ERA5 or GFS to ERF's custom binary files
+The agent skill above runs these commands for you; this section is for running them by hand.
 `era5_to_erf` and `gfs_to_erf` download ERA5 or GFS data for a case file (date, time and
 area) and write ERF's initial-state file (and, for ERA5, the lateral-forcing and surface
 files) under `./Output`, with VTK files to look at them.  Files already downloaded are not
@@ -177,17 +190,6 @@ plot_arm ARMData/ --outdir ARMPlots
 ```
 Downloading the data needs a free ARM account.  See
 [erftools/observations/README.md](erftools/observations/README.md).
-
-### An agent skill for real-data ERF runs
-[skills/erf-reanalysis-data](skills/erf-reanalysis-data/SKILL.md) is an
-[Agent Skill](https://agentskills.io). It lets an AI coding agent (Claude Code, Codex, Cursor
-and others):
-- choose between ERA5, GFS and HRRR for a case;
-- check that the data exist;
-- download and convert them with the commands above, or prepare them for WPS;
-- write the ERF inputs lines that point to the files.
-
-See [skills/README.md](skills/README.md) for how to install it.
 
 ### Postprocessing Data Logs
 Data logs are output with the `erf.data_log` param and can include time

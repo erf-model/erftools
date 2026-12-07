@@ -1,5 +1,11 @@
 # ERA5 pre-processor for ERF simulations
 
+**The easiest way to do all of this is to ask an AI coding agent with erftools' agent skill,
+[erf-reanalysis-data](../../skills/erf-reanalysis-data/SKILL.md)** (see
+[skills/README.md](../../skills/README.md) to install it). It chooses the source, checks that
+the data exist, runs `era5_to_erf`, checks the files and writes the ERF inputs lines. The
+steps below are what it does.
+
 `era5_to_erf` writes the initial condition file, the lateral forcing files and the surface
 flux files for an ERF simulation (hurricanes, for example) from ERA5 data.  It is installed
 with erftools (`pip install erftools`; add `[grib]` for CDS and `[performance]` for MPI).

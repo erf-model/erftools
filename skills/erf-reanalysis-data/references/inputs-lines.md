@@ -15,9 +15,9 @@ ERF's checker, `python3 Exec/Tools/check_erf_inputs.py inputs` (in an ERF checko
 the whole file before a run.
 
 The ERF docs behind these lines:
-- "Ways to start a run" in `Docs/sphinx_doc/Initialization.rst`;
-- "Driving ERF with reanalysis and forecast data" in
-  `Docs/sphinx_doc/theory/ReanalysisData.rst`.
+- "Ways to start a run" in `Docs/sphinx_doc/Initialization.rst`, with the CustomBinary route's
+  steps, a minimal inputs file, how ERF times the files, and the forcing options;
+- "Hurricanes" in `Docs/sphinx_doc/Hurricanes.rst`.
 
 ## Route 3: ERA5 through erftools (`CustomBinary`)
 
@@ -83,7 +83,7 @@ Notes:
     `erf.hurricane_tracker.eye_latitude` and `eye_longitude`, the storm's position at the
     start. Take it from NHC's best track (HURDAT2) or IBTrACS; don't guess it.
 
-  See "Hurricane simulations" in `ReanalysisData.rst`.
+  See "Hurricanes" (`Docs/sphinx_doc/Hurricanes.rst`).
 
 ## Route 3: GFS through erftools (`CustomBinary`)
 

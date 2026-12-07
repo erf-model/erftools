@@ -161,7 +161,7 @@ class TestNamesExist(unittest.TestCase):
                      "Exec/RegTests/MetGrid/inputs_metgrid_slm",
                      "Exec/CanonicalTests/Hurricanes/InputFiles/Katrina/"
                      "inputs_Katrina_ERA5_CustomBinary",
-                     "Docs/sphinx_doc/theory/ReanalysisData.rst"):
+                     "Docs/sphinx_doc/Hurricanes.rst"):
             self.assertTrue((erf / tool).exists(), tool)
 
 
