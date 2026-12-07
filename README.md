@@ -228,3 +228,8 @@ Some notes and recommendations:
 * In the same vein, equation of state evaluations are defined in `erftools.utils.EOS`, which should replicate `ERF/Source/Utils/ERF_EOS.H`.
 * Other utilities for calculating/deriving/diagnosing quantities of interest are also in `erftools.utils.*`
 * Please follow PEP-8 style--as a set of guidelines rather than gospel--to facilitate code usage and maintenance by the community.
+
+## License
+
+erftools is distributed under the same license as ERF; see [LICENSE.md](LICENSE.md) and
+[copyright.txt](copyright.txt).
