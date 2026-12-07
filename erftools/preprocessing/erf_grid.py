@@ -92,6 +92,15 @@ def _domain_box(x_grid, y_grid, nx, ny):
     return xmin, xmax, ymin, ymax
 
 
+def _bilinear(data, row1, col1, k, fx, fy):
+    """Bilinear interpolation in data[row, col, k], rows north to south and columns west to
+    east: row1 and col1 are the point's northern row and eastern column, fx and fy its
+    fractions from the western column and the southern row (row1 + 1)."""
+    return (fy * fx * data[row1, col1, k] + fy * (1 - fx) * data[row1, col1 - 1, k]
+            + (1 - fy) * (1 - fx) * data[row1 + 1, col1 - 1, k]
+            + (1 - fy) * fx * data[row1 + 1, col1, k])
+
+
 def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, domain_lons,
                          x_grid, y_grid, z_grid, nx, ny, nz,
                          k_to_delete, lambert_conformal, point_data=None,
@@ -188,17 +197,14 @@ def write_erf_grid_files(date_time_forecast_str, output_binary, domain_lats, dom
                         elif name == "longitude":
                             scalars_to_plot[name][i, j, kcount] = lon
                         elif name == "uvel" or name == "vvel":
-                            u_tmp = (fx*fy*uvel_3d[nx-1-lat_idx, lon_idx, nz-1-k] + fx*(1-fy)*uvel_3d[nx-1-lat_idx, lon_idx-1, nz-1-k] +
-                                     (1-fx)*(1-fy)*uvel_3d[nx-1-lat_idx+1, lon_idx-1, nz-1-k] + (1-fx)*fy*uvel_3d[nx-1-lat_idx+1, lon_idx, nz-1-k])
-                            v_tmp = (fx*fy*vvel_3d[nx-1-lat_idx, lon_idx, nz-1-k] + fx*(1-fy)*vvel_3d[nx-1-lat_idx, lon_idx-1, nz-1-k] +
-                                     (1-fx)*(1-fy)*vvel_3d[nx-1-lat_idx+1, lon_idx-1, nz-1-k] + (1-fx)*fy*vvel_3d[nx-1-lat_idx+1, lon_idx, nz-1-k])
+                            u_tmp = _bilinear(uvel_3d, nx-1-lat_idx, lon_idx, nz-1-k, fx, fy)
+                            v_tmp = _bilinear(vvel_3d, nx-1-lat_idx, lon_idx, nz-1-k, fx, fy)
                             if name == "uvel":
                                 scalars_to_plot[name][i, j, kcount] = u_tmp*cos(theta) - v_tmp*sin(theta)
                             else:
                                 scalars_to_plot[name][i, j, kcount] = u_tmp*sin(theta) + v_tmp*cos(theta)
                         else:
-                            scalars_to_plot[name][i, j, kcount] = (fx*fy*data[nx-1-lat_idx, lon_idx, nz-1-k] + fx*(1-fy)*data[nx-1-lat_idx, lon_idx-1, nz-1-k] +
-                                                                   (1-fx)*(1-fy)*data[nx-1-lat_idx+1, lon_idx-1, nz-1-k] + (1-fx)*fy*data[nx-1-lat_idx+1, lon_idx, nz-1-k])
+                            scalars_to_plot[name][i, j, kcount] = _bilinear(data, nx-1-lat_idx, lon_idx, nz-1-k, fx, fy)
                         kcount = kcount+1
 
                     # the surface level takes the values of the lowest level
