@@ -9,7 +9,10 @@ https://github.com/erf-model/erftools/tree/main/skills/erf-reanalysis-data, toge
 the commands it uses. erftools' tests check that every command and option the skill names
 exists.
 
-Written with the help of Claude Code (Anthropic) and reviewed by the author.
+Written by Claude Code (Anthropic), at the author's direction. The author approved the
+description of each change, but has not yet reviewed the files themselves line by line.
+The skill was checked by automated tests (see `tests/skills/`) and by four trial runs of
+fresh agents.
 
 Licensed under ERF's license, BSD-3-Clause-LBNL: see `LICENSE.md` and `copyright.txt` at the
 root of erftools.
