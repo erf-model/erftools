@@ -111,6 +111,19 @@ class TestReadGfs(unittest.TestCase):
         self.assertAlmostEqual(float(s["u"][-1, 0, -1]), 10.0 + 0.005, places=6)
 
 
+class TestOutputFolder(unittest.TestCase):
+    def test_files_go_to_gfsdata_3d(self):
+        """The initial-state file goes where ERF's docs say: Output/GFSData_3D, named with
+        the cycle and the forecast hour, so a --forecast series is ERF's boundary folder."""
+        with mock.patch.dict(sys.modules, {"pygrib": types.SimpleNamespace(open=Open)}):
+            from erftools.preprocessing.gfs import ReadGFSDataAndWriteERF_IC as r
+            with mock.patch.object(r, "write_erf_ic") as w:
+                r.ReadGFS_3DData("gfs.grib2", [40.0, -100.0, 30.0, -90.0], None)
+        self.assertEqual(w.call_args.kwargs["output_binary"],
+                         "./Output/GFSData_3D/ERF_IC_2020_08_26_00_00_006.bin")
+        self.assertEqual(w.call_args.kwargs["extents_file"], "Output/domain_extents.txt")
+
+
 class TestOnlyUVW(unittest.TestCase):
     def test_alias(self):
         from erftools.preprocessing.gfs import ReadGFSDataAndWriteERF_IC as a

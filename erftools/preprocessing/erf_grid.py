@@ -16,12 +16,49 @@ from erftools.utils.latlon import find_latlon_indices
 
 def find_erf_domain_extents(x_grid, y_grid, nx, ny, extents_file=None):
     """The largest box (xmin, xmax, ymin, ymax) [m] of the projected grid x_grid, y_grid
-    (nx x ny, latitude along the first index) that fits inside the data, with a 100 km
-    margin; northern hemisphere only.
+    (nx x ny, latitude increasing along the first index, longitude along the second) that
+    fits inside the data, with a 100 km margin.
 
     Prints the geometry.prob_lo and prob_hi ERF should use (the box less another 50 km), and
-    writes them to extents_file as well when one is given.
+    writes them to extents_file as well when one is given.  Raises ValueError if no box fits.
     """
+    x_grid, y_grid = np.asarray(x_grid), np.asarray(y_grid)
+    # In the southern hemisphere the meridians converge toward the bottom of the grid, not
+    # the top: find the box of the grid mirrored in y, which looks like a northern one, and
+    # mirror it back.
+    if x_grid[nx-1, -1] - x_grid[nx-1, 0] > x_grid[0, -1] - x_grid[0, 0]:
+        xmin, xmax, ymin, ymax = _domain_box(x_grid[::-1, :], -y_grid[::-1, :], nx, ny)
+        ymin, ymax = -ymax, -ymin
+    else:
+        xmin, xmax, ymin, ymax = _domain_box(x_grid, y_grid, nx, ny)
+
+    lo = (np.ceil(xmin + 50e3), np.ceil(ymin + 50e3), 0.0)
+    hi = (np.floor(xmax - 50e3), np.floor(ymax - 50e3), 25000.0)
+    if not (lo[0] < hi[0] and lo[1] < hi[1]):
+        raise ValueError(
+            "no ERF domain fits inside the data's area with its 150 km margins: make the area "
+            "larger")
+
+    print("geometry.prob_lo  = ", *lo)
+    print("geometry.prob_hi  = ", *hi)
+
+    if extents_file:
+        # Written whole and then renamed, so ranks that write it at once all leave the same
+        # complete file, and a file from an earlier case is replaced
+        dirname = os.path.dirname(extents_file) or "."
+        os.makedirs(dirname, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=dirname, prefix=".domain_extents.")
+        with os.fdopen(fd, "w") as f:
+            print("geometry.prob_lo  =", *lo, file=f)
+            print("geometry.prob_hi  =", *hi, file=f)
+        os.replace(tmp, extents_file)
+
+    return xmin, xmax, ymin, ymax
+
+
+def _domain_box(x_grid, y_grid, nx, ny):
+    """find_erf_domain_extents' box for a grid whose meridians converge toward the top (a
+    northern-hemisphere grid)."""
     ymax = min(y_grid[nx-1, :]) - 100e3
 
     # Intersect it with the leftmost and rightmost longitudes
@@ -51,20 +88,6 @@ def find_erf_domain_extents(x_grid, y_grid, nx, ny, extents_file=None):
     y2 = y_grid[0, i1]
 
     ymin = max(y1, y2) + 100e3
-
-    print("geometry.prob_lo  = ", np.ceil(xmin+50e3), np.ceil(ymin+50e3), 0.0)
-    print("geometry.prob_hi  = ", np.floor(xmax-50e3), np.floor(ymax-50e3), 25000.0)
-
-    if extents_file:
-        # Written whole and then renamed, so ranks that write it at once all leave the same
-        # complete file, and a file from an earlier case is replaced
-        dirname = os.path.dirname(extents_file) or "."
-        os.makedirs(dirname, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=dirname, prefix=".domain_extents.")
-        with os.fdopen(fd, "w") as f:
-            print("geometry.prob_lo  =", np.ceil(xmin + 50e3), np.ceil(ymin + 50e3), 0.0, file=f)
-            print("geometry.prob_hi  =", np.floor(xmax - 50e3), np.floor(ymax - 50e3), 25000.0, file=f)
-        os.replace(tmp, extents_file)
 
     return xmin, xmax, ymin, ymax
 
