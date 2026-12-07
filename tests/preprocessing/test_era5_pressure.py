@@ -92,6 +92,38 @@ class TestSourceForm(unittest.TestCase):
             np.testing.assert_array_equal(f[k], g[k], k)
 
 
+class TestEra5State(unittest.TestCase):
+    """ERA5's fields in the writer's form (erftools#88)."""
+    lats = np.array([30.0, 31.0])
+    lons = np.array([-100.0, -99.0])
+
+    def state(self, **change):
+        from erftools.preprocessing.era5.ReadERA5DataAndWriteERF_IC import era5_state
+        fields = synthetic(self.lats, self.lons)
+        fields.update(change)
+        return era5_state(src.pressure_fields(TIME, LEVELS, self.lats, self.lons, fields))
+
+    def test_omega_to_w(self):
+        """Rising air (omega < 0) gives w > 0, w = -omega / (rho g)."""
+        from erftools.preprocessing.erf_ic import dry_density
+        omega = -np.ones((len(LEVELS), 2, 2))
+        s = self.state(w=omega)
+        k = LEVELS.index(500)
+        rho = dry_density(s["t"][k], s["qv"][k], 500.0) * (1.0 + s["qv"][k])
+        np.testing.assert_allclose(s["w"][k], 1.0 / (rho * 9.81), rtol=1e-3)
+        self.assertTrue(np.all(s["w"] > 0))
+
+    def test_mixing_ratios_and_height(self):
+        """ERA5's contents are per kg of moist air; ERF takes mixing ratios (per kg of dry
+        air), and heights from the geopotential."""
+        s = self.state()
+        f = synthetic(self.lats, self.lons)
+        dry = 1.0 - f["q"] - f["clwc"] - f["crwc"]
+        np.testing.assert_allclose(s["qv"], f["q"] / dry)
+        np.testing.assert_allclose(s["qc"], f["clwc"] / dry)
+        np.testing.assert_allclose(s["height"], f["z"] / 9.81)
+
+
 class TestWriter(unittest.TestCase):
     lats = np.arange(30.0, 40.01, 0.25)
     lons = np.arange(-125.0, -114.99, 0.25)
