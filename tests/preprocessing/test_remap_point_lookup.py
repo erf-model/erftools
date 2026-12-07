@@ -19,7 +19,7 @@ NX, NY, NZ = 9, 7, 3
 
 
 def _remapped():
-    """A RemappedHRRR on a 3 km grid centred at 37N 121.5W (24 degrees west of HRRR's
+    """A RemappedHRRR on a 3 km grid centered at 37N 121.5W (24 degrees west of HRRR's
     central meridian), each field holding a code of its own (i, j, k) indices."""
     grid = LambertConformalGrid(ref_lat=37.0, ref_lon=-121.5, truelat1=37.0,
                                 stand_lon=-121.5, dx=3000.0, dy=3000.0, nx=NX, ny=NY)

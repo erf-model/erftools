@@ -47,7 +47,7 @@ def test_same_projection_unchanged():
 
 
 def test_angle_from_cone_constants():
-    """A wind along HRRR's x axis, seen on an output grid centred at 121.5W: the output x
+    """A wind along HRRR's x axis, seen on an output grid centered at 121.5W: the output x
     axis is turned from HRRR's by n_hrrr (lon - lon_hrrr) - n_out (lon - lon_out), about
     -15 degrees there; in the old code U kept the full speed and V was zero."""
     grid = _grid()

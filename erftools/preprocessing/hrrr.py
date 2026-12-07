@@ -473,7 +473,7 @@ class NativeHRRR(object):
 
         # HRRR's U and V are relative to HRRR's grid; the output grid's axes are turned
         # from HRRR's by an angle that varies with longitude unless the two projections
-        # are the same (24*sin(38.5 deg) = 15 deg at 121.5W for an output grid centred
+        # are the same (24*sin(38.5 deg) = 15 deg at 121.5W for an output grid centered
         # there). cos and sin of that angle at the U and V points:
         self.cosa_u, self.sina_u = self._axis_angle(grid, xg_u, yg_u)
         self.cosa_v, self.sina_v = self._axis_angle(grid, xg_v, yg_v)

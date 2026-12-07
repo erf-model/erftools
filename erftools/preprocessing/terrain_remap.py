@@ -18,7 +18,7 @@ and lets the unchanged NativeHRRR writers (to_wrfinput / to_wrfbdy) produce the 
    (qv, hydrometeors, u, v, w) is held constant (real.exe extrap_type = 2).
 5. erftools' own derive_fields / calc_real / calc_perts then rebuild theta, theta_m, rho_d,
    the base state (RealInit for the NEW terrain) and the perturbations; the dry column mass
-   is taken from PSFC with the vapour's weight, and PH integrated hydrostatically from it, as
+   is taken from PSFC with the vapor's weight, and PH integrated hydrostatically from it, as
    WRF real.exe does (dry_column_mass, hydrostatic_ph).
 
 The result is a RemappedHRRR whose dataset is already on the output grid; its interpxy picks
@@ -163,7 +163,7 @@ def dry_column_mass(ds):
     hydrostatic pressure increases by (1 + qv) times the dry one, so
     PSFC - P_TOP = sum_k (1 + qv(k)) (C1H(k) mu_d + C2H(k)) (-dnw(k)), which is linear in mu_d.
     (calc_perts takes it from the dry partial pressure at the lowest half level instead, which
-    leaves out the vapour's weight and the layer below that level: 0.3-2 % too small.)"""
+    leaves out the vapor's weight and the layer below that level: 0.3-2 % too small.)"""
     qv = ds["QVAPOR"].transpose("bottom_top", "south_north", "west_east").values
     c1h, c2h = ds["C1H"].values[:, None, None], ds["C2H"].values[:, None, None]
     mdnw = -1.0 / ds["RDNW"].values[:, None, None]

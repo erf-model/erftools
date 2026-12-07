@@ -67,7 +67,7 @@ def test_dry_column_mass():
 def test_hydrostatic_heights():
     """The hydrostatic PH keeps the column's hypsometric heights (to the discretization,
     which is coarsest in the thin top layer); with calc_perts' mu_d it lowered the top by
-    hundreds of metres (#78)."""
+    hundreds of meters (#78)."""
     ds, zf, zh, _ = _column()
     stats = hydrostatic_ph(ds)
     z = ((ds["PH"] + ds["PHB"]) / CONST_GRAV).values[:, 0, 0]
