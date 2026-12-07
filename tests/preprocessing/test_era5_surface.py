@@ -1,4 +1,4 @@
-"""ERA5 surface data: the two sources (CDS, NCAR's copy on AWS) and the shared writer.
+"""ERA5 surface data: the two sources (CDS, NCAR's copy) and the shared writer.
 
 The tests that reach the network run only with ERFTOOLS_NETWORK_TESTS=1: one reads from NCAR's
 copy, and the comparison of the two sources also needs a CDS key (~/.cdsapirc).
@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from datetime import datetime
+from unittest import mock
 
 import numpy as np
 
@@ -76,6 +77,29 @@ class TestNcarLayout(unittest.TestCase):
         np.testing.assert_array_equal(lon[isl[0]][[0, -1]], [236.0, 240.0])
         _, isl = src._area_indices(lat, lon, [10.0, -1.0, 9.0, 1.0])    # across 0
         self.assertEqual([lon[s][[0, -1]].tolist() for s in isl], [[359.0, 359.75], [0.0, 1.0]])
+
+    def test_open_falls_back(self):
+        """THREDDS first; AWS (by byte ranges) when THREDDS fails; an error naming CDS when
+        neither has the file."""
+        import netCDF4
+        tried = []
+
+        def fake(url):
+            tried.append(url)
+            if "thredds" in url:
+                raise OSError("unreachable")
+            return url
+
+        with mock.patch.object(netCDF4, "Dataset", fake):
+            got = src.ncar_open("a/b.nc", TIME, tries=2, wait=0.0)
+        self.assertEqual(tried, [f"{src.NCAR_URLS[0]}/a/b.nc"] * 2
+                         + [f"{src.NCAR_URLS[1]}/a/b.nc#mode=bytes"])
+        self.assertEqual(got, tried[-1])
+        with mock.patch.object(netCDF4, "Dataset", mock.Mock(side_effect=OSError("busy"))):
+            with self.assertRaises(FileNotFoundError) as e:
+                src.ncar_open("a/b.nc", TIME, wait=0.0)
+        self.assertIn("source='cds'", str(e.exception))
+        self.assertIn("busy", str(e.exception))
 
 
 class TestToErfPoints(unittest.TestCase):
@@ -169,6 +193,17 @@ class TestNcar(unittest.TestCase):
         for name in src.SURFACE_FIELDS:
             self.assertTrue(np.ma.allequal(f[name], g[name]) and
                             np.array_equal(np.ma.getmaskarray(f[name]), np.ma.getmaskarray(g[name])), name)
+
+    def test_thredds_and_aws_agree(self):
+        """NCAR's two servers give the same numbers."""
+        try:
+            a = src.read_surface_ncar(TIME, AREA, base_urls=src.NCAR_URLS[:1])
+        except FileNotFoundError as e:
+            self.skipTest(f"THREDDS not answering: {e}")
+        b = src.read_surface_ncar(TIME, AREA, base_urls=src.NCAR_URLS[1:])
+        for name in src.SURFACE_FIELDS:
+            self.assertTrue(np.ma.allequal(a[name], b[name]) and
+                            np.array_equal(np.ma.getmaskarray(a[name]), np.ma.getmaskarray(b[name])), name)
 
     def test_too_recent(self):
         with self.assertRaises(FileNotFoundError) as e:

@@ -146,7 +146,10 @@ downloaded again.
 gfs_to_erf input_for_Laura
 srun -n 32 era5_to_erf input_for_Henri --forecast-hours 72 --interval-hours 3
 ```
-See [notebooks/era5/README.md](notebooks/era5/README.md) and
+ERA5 comes from the Copernicus CDS (needs an account) or NSF NCAR's copy (no account;
+`--source ncar`).  CDS's GRIB is packed and NCAR's netCDF is single precision, so the two
+agree to about one part in a million rather than exactly.  See
+[notebooks/era5/README.md](notebooks/era5/README.md) and
 [notebooks/gfs/README.md](notebooks/gfs/README.md), which have example case files.
 
 ### Maps and 3-D views of HRRR forecasts

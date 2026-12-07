@@ -5,15 +5,21 @@ Two sources give the same ERA5 fields:
 - ``"cds"``: the Copernicus Climate Data Store (needs an account and ``~/.cdsapirc``); erftools
   downloads GRIB files (era5_surf_<time>.grib) and reads them with pygrib.
 - ``"ncar"``: NSF NCAR's copy of ERA5 (dataset ds633.0, https://doi.org/10.5065/BH6N-5N20),
-  public on AWS at s3://nsf-ncar-era5, no account needed; erftools reads the subset it needs
-  straight from the global netCDF files and saves it (era5_surf_<time>.nc).  It lags CDS by a
-  few months.
+  no account needed; erftools reads the subset it needs straight from the global netCDF files
+  and saves it (era5_surf_<time>.nc).  The files are read through NCAR's THREDDS server, which
+  sends only the subset, or failing that from the public copy on AWS (s3://nsf-ncar-era5), which
+  sends whole compressed fields.  It lags CDS by a few months.
 
 Either way the fields come back as a dict (see surface_fields): the time, ascending latitudes
 and longitudes (degrees, longitudes in [-180, 180)), and each field as a (lat, lon) masked
 array, masked where ERA5 has no value (SST over land).
+
+The sources' precisions differ: CDS's GRIB is packed (integers scaled to each field's range),
+NCAR's netCDF is single precision.  The same hour from the two agrees to about 1e-6 relative;
+some fields are identical, the rest differ in the last bits (notebooks/era5/README.md).
 """
 import os
+import time as time_mod
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -42,8 +48,8 @@ FILL_ABOVE = 1.0e19   # ERA5's fill value is 9.999e20 in both sources
 
 def surface_fields(time, lats, lons, fields):
     """The source-independent form: lats and lons are made ascending (longitudes in
-    [-180, 180)) and each (lat, lon) field reordered to match and masked where it has no
-    value (masked, NaN or fill)."""
+    [-180, 180)) and each field, (lat, lon) or (level, lat, lon), reordered to match and
+    masked where it has no value (masked, NaN or fill)."""
     lats = np.asarray(lats, dtype=np.float64)
     lons = (np.asarray(lons, dtype=np.float64) + 180.0) % 360.0 - 180.0
     jo, io = np.argsort(lats), np.argsort(lons)
@@ -51,7 +57,7 @@ def surface_fields(time, lats, lons, fields):
     for name, f in fields.items():
         f = np.ma.asarray(f, dtype=np.float64)
         f = np.ma.masked_where(~np.isfinite(f.filled(np.nan)) | (np.abs(f.filled(0.0)) > FILL_ABOVE), f)
-        out[name] = f[jo][:, io]
+        out[name] = f[..., jo, :][..., io]
     return out
 
 
@@ -86,7 +92,11 @@ def read_surface_grib(path):
 # NCAR (ds633.0 on AWS): netCDF, read remotely
 # ------------------------------------------------------------------------------------------
 
-NCAR_URL = "https://nsf-ncar-era5.s3.amazonaws.com"
+# The same files from two places, tried in turn: NCAR's THREDDS server (OPeNDAP; sends only the
+# subset asked for) and the public copy on AWS (read by byte ranges; each hour of a field is one
+# compressed global chunk, some 70 MB for a pressure-level field)
+NCAR_URLS = ("https://thredds.rda.ucar.edu/thredds/dodsC/files/g/d633000",
+             "https://nsf-ncar-era5.s3.amazonaws.com")
 # erftools name -> (stream, parameter code, netCDF variable)
 NCAR_VARS = {
     "sea_surf_temp": ("an.sfc", "128_034_sstk", "SSTK"),
@@ -151,26 +161,40 @@ def _area_indices(lat, lon, area):
     return slice(j[0], j[-1] + 1), [slice(p[0], p[-1] + 1) for p in pieces]
 
 
+def ncar_open(path, time, base_urls=NCAR_URLS, tries=3, wait=10.0):
+    """The NCAR file path (as ncar_file gives it), opened from the first of base_urls that has
+    it; FileNotFoundError if none does.  THREDDS turns connections away when it's busy, so it is
+    tried a few times, wait seconds apart, before the next server."""
+    import netCDF4
+    errors = []
+    for url in base_urls:
+        aws = "amazonaws" in url
+        for attempt in range(1 if aws else tries):
+            if attempt:
+                time_mod.sleep(wait)
+            try:
+                return netCDF4.Dataset(f"{url}/{path}" + ("#mode=bytes" if aws else ""))
+            except OSError as e:
+                errors.append(f"{url}: {e}")
+    raise FileNotFoundError(
+        f"can't read {path} (for {time:%Y-%m-%d %H:%M}) from NCAR's ERA5 copy ("
+        + "; ".join(errors) + ").  It lags CDS by a few months, so recent dates need "
+        "source='cds'")
+
+
 def _times(var_name, ds):
     import netCDF4
     t = ds[var_name]
     return [datetime(*d.timetuple()[:6]) for d in netCDF4.num2date(t[:], t.units)]
 
 
-def read_surface_ncar(time, area, base_url=NCAR_URL):
+def read_surface_ncar(time, area, base_urls=NCAR_URLS):
     """The surface fields at time (a datetime, on the hour) inside area = [lat_max, lon_min,
     lat_min, lon_max], read from NCAR's copy of ERA5."""
-    import netCDF4
     fields, lats, lons = {}, None, None
     for name, (stream, _, var) in NCAR_VARS.items():
         path, key = ncar_file(name, time)
-        try:
-            ds = netCDF4.Dataset(f"{base_url}/{path}#mode=bytes")
-        except OSError as e:
-            raise FileNotFoundError(
-                f"NCAR's ERA5 copy has no {path} (for {time:%Y-%m-%d %H:%M}); it lags CDS by a few "
-                "months, so recent dates need source='cds'") from e
-        with ds:
+        with ncar_open(path, time, base_urls) as ds:
             jsl, isl = _area_indices(ds["latitude"][:], ds["longitude"][:], area)
             if stream.startswith("fc."):
                 n = _times("forecast_initial_time", ds).index(key)
@@ -187,30 +211,51 @@ def read_surface_ncar(time, area, base_url=NCAR_URL):
     return surface_fields(time, lats, lons, fields)
 
 
-def save_surface_fields(f, path):
-    """Save surface fields (as from read_surface_ncar) as netCDF, written under a temporary
-    name so an interrupted save isn't taken for a complete one."""
+def save_fields(f, path, names, dtype="f8"):
+    """Save the fields names of f (as from read_surface_ncar, or with "levels" as from
+    read_pressure_ncar) as netCDF, written under a temporary name so an interrupted save isn't
+    taken for a complete one."""
     import netCDF4
     with netCDF4.Dataset(path + ".part", "w") as ds:
+        dims = ("latitude", "longitude")
+        if "levels" in f:
+            ds.createDimension("level", f["levels"].size)
+            ds.createVariable("level", "f8", ("level",))[:] = f["levels"]
+            ds["level"].units = "hPa"
+            dims = ("level",) + dims
         ds.createDimension("latitude", f["lats"].size)
         ds.createDimension("longitude", f["lons"].size)
         ds.time = f["time"].strftime("%Y-%m-%d %H:%M")
         ds.source = "ERA5 from NSF NCAR ds633.0 (https://doi.org/10.5065/BH6N-5N20)"
         ds.createVariable("latitude", "f8", ("latitude",))[:] = f["lats"]
         ds.createVariable("longitude", "f8", ("longitude",))[:] = f["lons"]
-        for name in SURFACE_FIELDS:
-            v = ds.createVariable(name, "f8", ("latitude", "longitude"), fill_value=9.999e20)
+        for name in names:
+            v = ds.createVariable(name, dtype, dims, fill_value=9.999e20, zlib=True, complevel=1)
             v[:] = f[name]
     os.replace(path + ".part", path)
 
 
-def read_surface_netcdf(path):
-    """Surface fields saved by save_surface_fields."""
+def read_fields(path, names):
+    """The fields names saved by save_fields, in the form of surface_fields (with "levels" if
+    they have levels)."""
     import netCDF4
     with netCDF4.Dataset(path) as ds:
         time = datetime.strptime(ds.time, "%Y-%m-%d %H:%M")
-        fields = {name: ds[name][:] for name in SURFACE_FIELDS}
-        return surface_fields(time, ds["latitude"][:], ds["longitude"][:], fields)
+        fields = {name: ds[name][:] for name in names}
+        out = surface_fields(time, ds["latitude"][:], ds["longitude"][:], fields)
+        if "level" in ds.variables:
+            out["levels"] = np.asarray(ds["level"][:], dtype=np.float64)
+        return out
+
+
+def save_surface_fields(f, path):
+    """Save surface fields (as from read_surface_ncar) as netCDF."""
+    save_fields(f, path, SURFACE_FIELDS)
+
+
+def read_surface_netcdf(path):
+    """Surface fields saved by save_surface_fields."""
+    return read_fields(path, SURFACE_FIELDS)
 
 
 def read_surface_file(path):
