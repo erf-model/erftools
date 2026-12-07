@@ -38,7 +38,8 @@ and add your lines to it.
    - whether the user already has `wrfinput` / `wrfbdy` files from a WRF workflow;
    - where, in the form the route needs (step 2 decides the route):
      - **routes 3 and 4 (erftools):** the region to download, as lat_max, lon_min, lat_min,
-       lon_max in degrees, longitudes east positive;
+       lon_max in degrees, longitudes east positive (across 180°, lon_max past 180:
+       `160,200` for 160 E to 160 W);
      - **route 2 with HRRR:** a point of interest, the kind of event (for example a
        downslope windstorm, a wildfire, a sea breeze) and, if it matters, the wind direction.
        ERF's domain advisor builds the domain from these.
@@ -153,8 +154,6 @@ If something fails, see [references/troubleshooting.md](references/troubleshooti
 - Check that the data exist (step 4) before starting a download, and ask before downloading
   more than 10 GB.
 - Don't change or delete files the user already has. Write into a new directory for the case.
-- erftools' ERA5 and GFS commands (route 3) can't yet take an area that reaches or crosses
-  180° longitude (erftools#98). For such a case, use route 2.
 - Don't present route 4 (HRRR → `wrfinput` through erftools) as verified; it is not yet
   (ERF issue #5511).
 - For a case over significant terrain, don't use route 3: its files carry no terrain or land
