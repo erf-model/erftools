@@ -26,12 +26,19 @@ LATS = np.linspace(22.0, 43.0, 22)
 LONS = np.linspace(-103.0, -72.0, 32)
 
 
-def projected_region():
+def projected_region(area=AREA, lats=LATS, lons=LONS):
     from pyproj import Transformer
-    lon_grid, lat_grid = np.meshgrid(LONS, LATS)
-    to_map = Transformer.from_crs("EPSG:4326", create_lcc_mapping(AREA), always_xy=True)
+    lon_grid, lat_grid = np.meshgrid(lons, lats)
+    to_map = Transformer.from_crs("EPSG:4326", create_lcc_mapping(area), always_xy=True)
     x, y = to_map.transform(lon_grid, lat_grid)
-    return x, y, len(LATS), len(LONS)
+    return x, y, len(lats), len(lons)
+
+
+def southern_region():
+    """The region of projected_region mirrored into the southern hemisphere, latitudes still
+    ascending."""
+    lat_max, lon_min, lat_min, lon_max = AREA
+    return projected_region([-lat_min, lon_min, -lat_max, lon_max], -LATS[::-1], LONS)
 
 
 def read_custom_binary_3d(path):
@@ -84,6 +91,32 @@ class TestDomainExtents(InTempDir):
         self.assertEqual(lo, [np.ceil(xmin + 50e3), np.ceil(ymin + 50e3), 0.0])
         self.assertEqual(hi, [np.floor(xmax - 50e3), np.floor(ymax - 50e3), 25000.0])
         self.assertEqual(sorted(os.listdir("Output")), ["domain_extents.txt"])  # no temporaries
+
+
+class TestSouthernHemisphere(InTempDir):
+    """A southern area is the mirror image of a northern one: the same box, mirrored in y
+    (the northern-only box came out upside down there, with prob_lo > prob_hi)."""
+
+    def test_mirror_of_northern_box(self):
+        north = find_erf_domain_extents(*projected_region())
+        xmin, xmax, ymin, ymax = find_erf_domain_extents(*southern_region())
+        np.testing.assert_allclose([xmin, xmax], north[:2], atol=1e-3)
+        np.testing.assert_allclose([ymin, ymax], [-north[3], -north[2]], atol=1e-3)
+
+    def test_box_inside_data(self):
+        x, y, nx, ny = southern_region()
+        xmin, xmax, ymin, ymax = find_erf_domain_extents(x, y, nx, ny)
+        self.assertGreater(xmin, x[:, 0].max() - 1.0)
+        self.assertLess(xmax, x[:, -1].min() + 1.0)
+        self.assertGreater(ymin, y[0, :].max() - 1.0)   # above the southern edge
+        self.assertLess(ymax, y[-1, :].min() + 1.0)     # below the northern edge
+
+    def test_no_box_is_an_error(self):
+        area = [31.0, -90.0, 30.0, -89.0]   # 1 degree: smaller than the margins
+        lats, lons = np.linspace(30.0, 31.0, 5), np.linspace(-90.0, -89.0, 5)
+        with self.assertRaises(ValueError):
+            find_erf_domain_extents(*projected_region(area, lats, lons), "Output/domain_extents.txt")
+        self.assertFalse(os.path.exists("Output/domain_extents.txt"))
 
 
 class TestWindRotation(InTempDir):
