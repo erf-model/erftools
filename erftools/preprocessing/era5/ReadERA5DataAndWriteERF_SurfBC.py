@@ -16,7 +16,7 @@ from erftools.io import write_binary_vtk_structured_grid_surface as write_binary
 from erftools.io import write_binary_vtk_cartesian_file
 from erftools.preprocessing.erf_grid import find_erf_domain_extents
 from erftools.preprocessing.era5.Download_ERA5Data import (read_user_input, generate_timestamps, download_one_timestep,
-                                                          era5_grib_name, case_time)
+                                                          era5_grib_name, case_time, cds_client)
 from erftools.utils.mpi import comm_world
 from erftools.preprocessing.era5.surface_sources import read_surface_file
 
@@ -49,8 +49,7 @@ def Download_ERA5_SurfaceData(inputs):
 
     # Download data, unless it's already here
     filename = era5_grib_name("surf", case_time(user_inputs))
-    import cdsapi
-    download_one_timestep(cdsapi.Client(), dataset, request, filename, 0)
+    download_one_timestep(cds_client(), dataset, request, filename, 0)
     return [filename], area
 
 
@@ -201,8 +200,7 @@ def Download_ERA5_ForecastSurfaceData(inputs_file, forecast_time, interval):
     rank = comm.Get_rank()
     size = comm.Get_size()
 
-    import cdsapi
-    cds_client = cdsapi.Client()
+    client = cds_client()
     filenames = []
 
     max_download_ranks = 4   # only allow 4 ranks to download
@@ -231,7 +229,7 @@ def Download_ERA5_ForecastSurfaceData(inputs_file, forecast_time, interval):
 
         fname = era5_grib_name("surf", dt)
         filenames.append(fname)
-        download_one_timestep(cds_client, dataset, request, fname, idx)
+        download_one_timestep(client, dataset, request, fname, idx)
 
     return filenames, area
 

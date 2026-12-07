@@ -317,6 +317,43 @@ class TestERA5Download(InTempDir):
         d3.download_one_timestep(client, "ds", {}, "new.grib", 0)    # there now: skipped
         self.assertEqual(client.retrieve.call_count, 1)
 
+    def test_bounded_retries(self):
+        """CDS gives up in minutes, not hours, when it can't be reached (erftools#89)."""
+        from erftools.preprocessing.era5 import Download_ERA5Data as d3
+        with mock.patch("cdsapi.Client") as client:
+            d3.cds_client()
+        client.assert_called_once_with(retry_max=d3.CDS_RETRY_MAX, sleep_max=d3.CDS_SLEEP_MAX)
+        # a download makes two requests before any data come, each with its own tries
+        self.assertLessEqual(2 * d3.CDS_RETRY_MAX * d3.CDS_SLEEP_MAX, 10 * 60)
+
+    def test_failure_names_cds_and_leaves_no_file(self):
+        from erftools.preprocessing.era5 import Download_ERA5Data as d3
+
+        def fail(dataset, request, target):
+            touch(target)                                    # a partial download
+            raise ConnectionError("Name or service not known")
+
+        client = mock.Mock()
+        client.retrieve.side_effect = fail
+        with self.assertRaises(RuntimeError) as e:
+            d3.download_one_timestep(client, "ds", {}, "new.grib", 0)
+        for words in ("CDS", "Name or service not known", "~/.cdsapirc", "--source ncar"):
+            self.assertIn(words, str(e.exception))
+        self.assertEqual(os.listdir("."), ["case"])
+
+    def test_every_download_uses_the_bounded_client(self):
+        from erftools.preprocessing.era5 import Download_ERA5Data as d3
+        from erftools.preprocessing.era5 import ReadERA5DataAndWriteERF_SurfBC as surf
+        with mock.patch("cdsapi.Client") as client:
+            client.return_value.retrieve.side_effect = lambda dataset, request, target: touch(target)
+            d3.Download_ERA5_Data("case")
+            surf.Download_ERA5_SurfaceData("case")
+            d3.Download_ERA5_ForecastData("case", 3, 3)
+            surf.Download_ERA5_ForecastSurfaceData("case", 3, 3)
+        self.assertEqual(client.call_count, 4)
+        for call in client.call_args_list:
+            self.assertEqual(call.kwargs, {"retry_max": d3.CDS_RETRY_MAX, "sleep_max": d3.CDS_SLEEP_MAX})
+
     def test_one_time_downloads_skip_existing(self):
         from erftools.preprocessing.era5 import Download_ERA5Data as d3
         from erftools.preprocessing.era5 import ReadERA5DataAndWriteERF_SurfBC as surf
