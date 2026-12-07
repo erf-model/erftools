@@ -168,6 +168,13 @@ class TestGFSDownload(InTempDir):
         urls, names = gfsdl.generate_urls_for_24_hours(self.DATA)
         self.assertEqual(len(names), 41)
         self.assertEqual(names[-1], "gfs.0p25.2020082600.f120.grib2")
+        urls, names = gfsdl.generate_urls_for_24_hours(self.DATA, 24)
+        self.assertEqual(len(names), 9)
+        self.assertEqual(names[-1], "gfs.0p25.2020082600.f024.grib2")
+        self.assertEqual(urls[-1], gfsdl.RDA_URL + "/d084001/2020/20200826/" + names[-1])
+        for bad in (0, 4, 121, 2.5):
+            with self.assertRaises(ValueError):
+                gfsdl.generate_urls_for_24_hours(self.DATA, bad)
 
     def test_existing_file_not_downloaded(self):
         with open("have.grib2", "wb") as f:
