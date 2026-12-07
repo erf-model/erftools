@@ -79,15 +79,10 @@ Notes:
 
 ## Route 3: GFS through erftools (`CustomBinary`)
 
-`gfs_to_erf case_file` writes `Output/ERF_IC_<YYYY_MM_DD_HH_MM>_000.bin`, the analysis.
-For lateral forcing, run `gfs_to_erf case_file --forecast` and move the series into its own
-folder:
-
-```bash
-mkdir GFSData_3D && mv Output/ERF_IC_*.bin GFSData_3D/
-```
-
-Then use the lines of the ERA5 route with:
+`gfs_to_erf case_file` writes `Output/GFSData_3D/ERF_IC_<YYYY_MM_DD_HH_MM>_000.bin`, the
+analysis. For lateral forcing, run `gfs_to_erf case_file --forecast`: the folder then holds the
+3-hourly series. Copy `Output/GFSData_3D` into the run directory and use the lines of the
+ERA5 route with:
 
 ```
 erf.init_type = CustomBinary
@@ -96,9 +91,9 @@ erf.custom_binary.boundary_data_dir    = "GFSData_3D"
 erf.custom_binary.data_interval_in_hrs = 3.0      # the GFS series is 3-hourly
 ```
 
-Leave out the `surface_forcing` lines: GFS gives no surface files. ERF's docs mention an
-`Output/GFSData_3D` folder; `gfs_to_erf` writes the files into `Output/` itself, hence the
-`mkdir` and `mv`.
+Leave out the `surface_forcing` lines: GFS gives no surface files. erftools before
+erftools#97 wrote the files into `Output/` itself; with such a version, move them into
+`GFSData_3D/` first.
 
 ## Route 2: WPS `met_em` files (`Metgrid`)
 

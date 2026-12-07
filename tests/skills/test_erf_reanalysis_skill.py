@@ -121,7 +121,9 @@ class TestNamesExist(unittest.TestCase):
         from erftools.preprocessing import workflows
         text = "\n".join(skill_texts().values())
         source = Path(workflows.__file__).read_text()
-        for name in ("Output/domain_extents.txt", "Output/ERA5Data_3D", "Output/ERA5Data_Surface"):
+        source += (ROOT / "erftools/preprocessing/gfs/ReadGFSDataAndWriteERF_IC.py").read_text()
+        for name in ("Output/domain_extents.txt", "Output/ERA5Data_3D", "Output/ERA5Data_Surface",
+                     "Output/GFSData_3D"):
             self.assertIn(name, text)
             self.assertIn(name, source)
 

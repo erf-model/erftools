@@ -28,8 +28,8 @@
 
 ## Choosing the wrong route
 
-- **Southern hemisphere with route 3:** erftools finds the domain for the northern hemisphere
-  only. Use route 2.
+- **An area reaching or crossing 180° longitude with route 3:** the ERA5 and GFS readers
+  give a broken grid there (erftools#98). Use route 2, or an area that stays on one side.
 - **HRRR outside the continental US:** there is no data. Use GFS or ERA5.
 - **The user asks to build WRF to get `wrfinput`:** don't. Use route 2 (WPS only), or route 4
   for HRRR.

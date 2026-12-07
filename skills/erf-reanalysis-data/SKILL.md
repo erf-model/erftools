@@ -109,8 +109,8 @@ If something fails, see [references/troubleshooting.md](references/troubleshooti
 - Check that the data exist (step 4) before starting a download, and ask before downloading
   more than 10 GB.
 - Don't change or delete files the user already has. Write into a new directory for the case.
-- erftools' ERA5 and GFS commands (route 3) find the domain for the northern hemisphere only.
-  For a southern-hemisphere case, use route 2.
+- erftools' ERA5 and GFS commands (route 3) can't yet take an area that reaches or crosses
+  180° longitude (erftools#98). For such a case, use route 2.
 - Don't present route 4 (HRRR → `wrfinput` through erftools) as verified; it is not yet
   (ERF issue #5511).
 - For a case over significant terrain, don't use route 3: its files carry no terrain or land

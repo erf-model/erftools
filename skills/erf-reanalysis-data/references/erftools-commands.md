@@ -20,7 +20,8 @@ area: 50,-130,10,-50
   the area downloaded. The ERF domain is the largest box of the Lambert conformal projection
   that fits inside it, about 150 km in from its edges, and is written to
   `Output/domain_extents.txt`. Make the area larger than the domain wanted.
-- The area must be in the northern hemisphere: the domain extents are found only for it.
+- The area must not reach or cross 180° longitude: the readers put longitudes in
+  [-180, 180), so such a grid comes out broken (erftools#98). Use route 2 there.
 - Example case files: `notebooks/era5/input_for_*` and `notebooks/gfs/input_for_*` in erftools
   (Hurricanes Laura, Henri, Ida, Idalia, Fiona).
 
@@ -58,13 +59,12 @@ gfs_to_erf case_file --forecast         # the forecast every 3 h to 120 h (41 fi
 ```
 
 - **It writes:**
-  - `Output/ERF_IC_YYYY_MM_DD_HH_MM_FFF.bin`, with `FFF` the forecast hour;
+  - `Output/GFSData_3D/ERF_IC_YYYY_MM_DD_HH_MM_FFF.bin`, with `FFF` the forecast hour (with
+    `--forecast`, the whole series: this is ERF's boundary folder);
   - `Output/GFS_*.vtk`;
   - `Output/domain_extents.txt`.
 - **The GRIB2 downloads** (`gfs.0p25.*.grib2`, about 280 MB each) stay in the current
   directory. They can also be fed to WPS's ungrib with `Vtable.GFS` (route 2).
-- **For lateral forcing,** move the `.bin` series into its own folder (see
-  `inputs-lines.md`).
 
 ## HRRR
 
