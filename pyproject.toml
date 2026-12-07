@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=64", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -10,7 +10,8 @@ authors = [
     {name = "U.S. Department of Energy", email = "eliot.quon@nrel.gov"}
 ]
 readme = "README.md"
-license = "Apache-2.0"
+license = "BSD-3-Clause-LBNL"
+license-files = ["LICENSE.md", "copyright.txt"]
 
 classifiers = [
     "Development Status :: 4 - Beta",
