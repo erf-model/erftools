@@ -50,6 +50,21 @@ def skill_texts():
     return {p: p.read_text() for p in sorted(SKILL.rglob("*.md"))}
 
 
+def code_snippets(text):
+    """The commands the text gives: each line of a fenced code block, and each inline code
+    span."""
+    out, fenced = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            continue
+        if fenced:
+            out.append(line.split("#", 1)[0])
+        else:
+            out += re.findall(r"`([^`]+)`", line)
+    return out
+
+
 class TestFormat(unittest.TestCase):
     def test_frontmatter(self):
         fm = frontmatter((SKILL / "SKILL.md").read_text())
@@ -87,7 +102,7 @@ class TestNamesExist(unittest.TestCase):
         parsers = {"era5_to_erf": era5_parser(), "gfs_to_erf": gfs_parser(),
                    "check_data_availability.py": check_parser()}
         for path, text in skill_texts().items():
-            for line in text.splitlines():
+            for line in code_snippets(text):
                 for cmd, parser in parsers.items():
                     if cmd not in line:
                         continue
@@ -104,8 +119,8 @@ class TestNamesExist(unittest.TestCase):
             self.assertIn(value, src.choices)
         for value in re.findall(r"--product (\w+)", text):
             self.assertIn(value, prod.choices)
-        for value in re.findall(r"check_data_availability\.py (\S+)", text):
-            if not value.startswith("<"):
+        for value in re.findall(r"check_data_availability\.py ([\w-]+|<)", text):
+            if value != "<":
                 self.assertIn(value, check.SOURCES)
 
     def test_erftools_names(self):
@@ -190,7 +205,9 @@ class TestAvailabilityScript(unittest.TestCase):
 
     def test_times(self):
         days = check.wanted("era5-ncar", self.T, 48, 3)
-        self.assertEqual([d for d, _ in days], ["2020-08-26", "2020-08-27", "2020-08-28"])
+        self.assertEqual([d.split()[0] for d, _ in days], ["2020-08-26", "2020-08-27", "2020-08-28"])
+        self.assertIn("holds 00, 03, 06, 09, 12, 15, 18, 21 UTC", days[0][0])   # one file a day
+        self.assertIn("holds 00 UTC", days[2][0])
         self.assertEqual(len(check.wanted("gfs", self.T, 120)), 41)
         self.assertEqual(len(check.wanted("gfs-final", self.T, 24)), 5)
         self.assertEqual(len(check.wanted("hrrr", self.T, 6)), 7)
@@ -204,6 +221,20 @@ class TestAvailabilityScript(unittest.TestCase):
             self.assertEqual(check.parse_time(text), self.T)
         with self.assertRaises(Exception):
             check.parse_time("2020-08-26T00:30")
+
+    def test_cds_probe(self):
+        """era5-cds only asks whether the CDS answers: any HTTP status is an answer."""
+        import urllib.error
+        from unittest import mock
+        err = urllib.error.HTTPError(check.CDS_PROBE, 401, "no key", {}, None)
+        with mock.patch.object(check.urllib.request, "urlopen", side_effect=err):
+            self.assertTrue(check.cds_reachable())
+        with mock.patch.object(check.urllib.request, "urlopen",
+                               side_effect=urllib.error.URLError("Name or service not known")):
+            self.assertFalse(check.cds_reachable())
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(check.main(["era5-cds", "2026-11-30T00"]), 2)
+        self.assertIn("CANNOT BE REACHED", out.getvalue())
 
     @unittest.skipUnless(NETWORK, "set ERFTOOLS_NETWORK_TESTS=1")
     def test_archives(self):

@@ -69,39 +69,78 @@ Notes:
   - the folders must hold only this case's files;
   - none may be missing;
   - `data_interval_in_hrs` must equal `--interval-hours`.
-- **A single time** (no `--forecast-hours`) gives no lateral forcing. Leave out the
-  `lateral_forcing` and `surface_forcing` lines and the folders.
-- **A hurricane** also needs the Coriolis lines (`erf.use_coriolis = true`,
-  `erf.coriolis_3d = true`; `erf.variable_coriolis` is already true for `CustomBinary`), and
-  optionally the tracker, `erf.hurricane_tracker.output = true` with
-  `erf.hurricane_tracker.eye_latitude` and `eye_longitude`. See "Hurricane simulations" in
-  `ReanalysisData.rst`.
+- **The initial-state file** can stay in the boundary folder, as above, or be copied into the
+  run directory, as in the Katrina example (`init_file = "ERF_IC_2005_08_27_00_00.bin"`).
+  Either way, it must be at the time of the folder's first file. ERF checks this.
+- **A single time** (no `--forecast-hours`) gives no forcing. Leave out the
+  `lateral_forcing`, `zhi_sponge` and `surface_forcing` lines and the folders. ERF
+  interpolates the forcing between two files, so one file can't cover a run; it stops with
+  "Not enough .bin files". For a time-varying SST, download a series.
+- **A hurricane** also needs:
+  - the Coriolis lines: `erf.use_coriolis = true` and `erf.coriolis_3d = true`
+    (`erf.variable_coriolis` is already true for `CustomBinary`);
+  - optionally the tracker, `erf.hurricane_tracker.output = true` with
+    `erf.hurricane_tracker.eye_latitude` and `eye_longitude`, the storm's position at the
+    start. Take it from NHC's best track (HURDAT2) or IBTrACS; don't guess it.
+
+  See "Hurricane simulations" in `ReanalysisData.rst`.
 
 ## Route 3: GFS through erftools (`CustomBinary`)
 
-`gfs_to_erf case_file` writes `Output/GFSData_3D/ERF_IC_<YYYY_MM_DD_HH_MM>_000.bin`, the
-analysis. For lateral forcing, run `gfs_to_erf case_file --forecast`: the folder then holds the
-3-hourly series. Copy `Output/GFSData_3D` into the run directory and use the lines of the
-ERA5 route with:
+`gfs_to_erf case_file --forecast-hours H` writes the 3-hourly series to H hours into
+`Output/GFSData_3D` (`ERF_IC_<YYYY_MM_DD_HH_MM>_<FFF>.bin`, FFF the forecast hour). Copy
+that folder into the run directory. Then:
 
 ```
 erf.init_type = CustomBinary
-erf.custom_binary.init_file = "GFSData_3D/ERF_IC_2020_08_26_00_00_000.bin"
+erf.custom_binary.init_file = "GFSData_3D/ERF_IC_2020_08_26_00_00_000.bin"   # forecast hour 0
+
+stop_time = 86400     # USER: seconds; at most the last forecast hour x 3600 (H = 24 here)
+# start_datetime = "2020-08-26 00:00:00"   # optional: gives ERF the date (radiation uses it)
+
+# from Output/domain_extents.txt
+geometry.prob_lo = -1014929.0 -915131.0 0.0
+geometry.prob_hi =  1014929.0  956703.0 25000.0
+
+geometry.is_periodic = 0 0 0
+xlo.type = "Outflow"
+xhi.type = "Outflow"
+ylo.type = "Outflow"
+yhi.type = "Outflow"
+zlo.type = "surface_layer"
+zhi.type = "SlipWall"
+
+# lateral forcing toward the GFS forecast
+erf.custom_binary.lateral_forcing      = true
 erf.custom_binary.boundary_data_dir    = "GFSData_3D"
 erf.custom_binary.data_interval_in_hrs = 3.0      # the GFS series is 3-hourly
+erf.custom_binary.lateral_sponge_strength = 0.3   # USER: starting values from ERF's docs
+erf.custom_binary.lateral_sponge_length   = 144000
+erf.custom_binary.zhi_sponge_damping  = true
+erf.custom_binary.zhi_sponge_strength = 0.3
+erf.custom_binary.zhi_sponge_length   = 5000.0
 ```
 
-Leave out the `surface_forcing` lines: GFS gives no surface files. erftools before
-erftools#97 wrote the files into `Output/` itself; with such a version, move them into
-`GFSData_3D/` first.
+Notes:
+- **No surface lines:** GFS gives no surface files. For SST forcing from the data, use an
+  ERA5 series (`era5_to_erf`), which writes them.
+- **The analysis alone** (`gfs_to_erf case_file`, one file, `_000`): leave out the forcing
+  lines.
+- **A hurricane:** add the lines of the ERA5 route's notes.
+- **Older erftools:** before erftools#97, `gfs_to_erf` wrote the files into `Output/`
+  itself; with such a version, move them into `GFSData_3D/` first.
 
 ## Route 2: WPS `met_em` files (`Metgrid`)
+
+For an HRRR case, prefer the inputs file that `Exec/Tools/erfdomainadvisor.py` writes. It
+has these lines for its domain and nests, in its own form (`prob_lo`/`prob_hi`,
+`amr.max_level`, `erf.nc_init_file_1`, ...). Check it against the lines below rather than
+replacing it. Otherwise:
 
 ```
 erf.init_type      = Metgrid
 erf.nc_init_file_0 = "met_em.d01.2026-05-13_00:00:00.nc" "met_em.d01.2026-05-13_03:00:00.nc"
-erf.use_real_bcs   = true
-erf.real_width     = 5
+erf.real_width     = 5            # the lateral boundary data come from the met_em files
 erf.terrain_type   = StaticFittedMesh
 
 # must match the met_em grid
@@ -123,7 +162,11 @@ Notes:
   time from the first.
 - **The grid:** read the grid size and DX/DY from the first file's global attributes,
   for example `ncdump -h met_em.d01.*.nc | grep -E "GRID_DIMENSION|DX|DY"`.
-- **A nest:** set `erf.nc_init_file_1` to the first `met_em.d02` file.
+- **Nests:** set `erf.nc_init_file_1` to the first `met_em.d02` file, and so on, with
+  `amr.max_level` and the refinement ratios to match the WPS nests.
+- **`erf.use_real_bcs`** is true by default for `Metgrid`, so it isn't needed.
+- **`geometry.prob_extent`** or `geometry.prob_lo` and `prob_hi` both work; the extent counts
+  from `prob_lo`, zero by default.
 - **The land model:** with `erf.land_surface_model = SLM`, SLM starts from the first file.
   Noah-MP cannot start from `met_em` files yet (ERF issue #5514).
 - **An HRRR case:** `erfdomainadvisor.py --lat .. --lon .. --phenomenon .. --start

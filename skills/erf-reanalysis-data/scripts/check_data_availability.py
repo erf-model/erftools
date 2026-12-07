@@ -2,17 +2,25 @@
 """Check that the ERA5 (NCAR's copy), GFS or HRRR data for a case exist, before downloading.
 
 Asks each archive for the files the erftools commands would download (HTTP HEAD; nothing is
-downloaded) and prints one line per time.  Needs only the Python standard library.
+downloaded) and prints one line per file.  Needs only the Python standard library.
 
     python check_data_availability.py era5-ncar 2020-08-26T00 --hours 72 --interval 3
     python check_data_availability.py era5-ncar --latest
-    python check_data_availability.py gfs 2020-08-26T00 --hours 120     # the 3-hourly forecast
+    python check_data_availability.py era5-cds 2026-11-30T00          # is the CDS reachable?
+    python check_data_availability.py gfs 2020-08-26T00 --hours 24     # the 3-hourly forecast
     python check_data_availability.py gfs-final 2020-08-26T00
     python check_data_availability.py hrrr 2020-08-26T00 --hours 6
 
-Exit status: 0 if every file is there, 1 if any is missing, 2 if an archive can't be reached.
-ERA5 from the Copernicus CDS can't be checked without an account; it reaches to about 5 days
-ago.
+What it checks:
+- era5-ncar: one file a day (NCAR stores a day of hourly data per file), on NCAR's AWS copy,
+  for the temperature field.  erftools reads NCAR's THREDDS server first, which can be busy
+  even when this check passes.
+- era5-cds: only that the CDS answers.  Whether it has the data needs an account; it has
+  ERA5 to about 5 days ago.
+- gfs, gfs-final, hrrr: every file erftools (or WPS, for hrrr: wrfprsf) would download.
+
+Exit status: 0 if every file is there (or the CDS answers), 1 if any is missing, 2 if an
+archive can't be reached.
 """
 import argparse
 import re
@@ -25,10 +33,13 @@ from datetime import datetime, timedelta, timezone
 NCAR_ERA5 = "https://nsf-ncar-era5.s3.amazonaws.com"
 NCAR_RDA = "https://osdf-director.osg-htc.org/ncar/rda"
 NOAA_HRRR = "https://noaa-hrrr-bdp-pds.s3.amazonaws.com"
+# The first request cdsapi makes; it answers without an account
+CDS_PROBE = "https://cds.climate.copernicus.eu/api/catalogue/v1/messages"
+CDS_LAG_DAYS = 5
 # One field stands for the day's ERA5 pressure-level files (temperature; one file a day)
 ERA5_PROBE = "e5.oper.an.pl/{t:%Y%m}/e5.oper.an.pl.128_130_t.ll025sc.{t:%Y%m%d}00_{t:%Y%m%d}23.nc"
 
-SOURCES = ("era5-ncar", "gfs", "gfs-final", "hrrr")
+SOURCES = ("era5-ncar", "era5-cds", "gfs", "gfs-final", "hrrr")
 GFS_CYCLES = (0, 6, 12, 18)
 
 
@@ -60,16 +71,18 @@ def wanted(source, start, hours=0, interval=None):
     step = interval or (6 if source == "gfs-final" else 1)
     if source == "gfs-final" and step % 6:
         raise ValueError("GFS final analyses are every 6 hours")
-    out, seen = [], set()
+    out, hours_of = [], {}
     for h in range(0, hours + 1, step):
         t = start + timedelta(hours=h)
         url = url_for(source, t)
-        if url in seen:
-            continue
-        seen.add(url)
-        label = f"{t:%Y-%m-%d}" if source == "era5-ncar" else f"{t:%Y-%m-%d %H}Z"
-        out.append((label, url))
-    return out
+        if url not in hours_of:
+            hours_of[url] = []
+            out.append((t, url))
+        hours_of[url].append(t.hour)
+    if source == "era5-ncar":   # one file a day: say which of the times it holds
+        return [(f"{t:%Y-%m-%d} (holds {', '.join(f'{h:02d}' for h in hours_of[u])} UTC)", u)
+                for t, u in out]
+    return [(f"{t:%Y-%m-%d %H}Z", u) for t, u in out]
 
 
 def exists(url, timeout=30.0):
@@ -83,6 +96,19 @@ def exists(url, timeout=30.0):
         if e.code in (403, 404):
             return False
         raise OSError(f"{url}: HTTP {e.code}") from e
+
+
+def cds_reachable(timeout=30.0):
+    """True if the CDS answers at all (any HTTP status), False if it can't be reached (DNS,
+    network, outage)."""
+    req = urllib.request.Request(CDS_PROBE, headers={"User-Agent": "erftools-skill"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout):
+            return True
+    except urllib.error.HTTPError:
+        return True
+    except OSError:
+        return False
 
 
 def latest_era5_ncar(timeout=30.0):
@@ -135,6 +161,16 @@ def main(argv=None):
             print(f"NCAR's copy of ERA5 goes to {latest_era5_ncar(args.timeout):%Y-%m-%d}")
             if args.start is None:
                 return 0
+        if args.source == "era5-cds":
+            ok = cds_reachable(args.timeout)
+            print(f"the CDS {'answers' if ok else 'CANNOT BE REACHED'}  {CDS_PROBE}")
+            if args.start is not None:
+                newest = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=CDS_LAG_DAYS)
+                if args.start + timedelta(hours=args.hours) > newest:
+                    print(f"note: the CDS has ERA5 to about {CDS_LAG_DAYS} days ago "
+                          f"({newest:%Y-%m-%d}); later times may not be there yet")
+            print("whether the CDS has the data needs an account: not checked")
+            return 0 if ok else 2
         if args.start is None:
             p.error("give the start time")
         try:
@@ -149,7 +185,10 @@ def main(argv=None):
     except OSError as e:
         print(f"can't reach the archive: {e}", file=sys.stderr)
         return 2
-    print(f"{len(checks) - missing} of {len(checks)} present")
+    print(f"{len(checks) - missing} of {len(checks)} files present")
+    if args.source == "era5-ncar":
+        print("(checked on NCAR's AWS copy; erftools reads NCAR's THREDDS server first, and "
+              "falls back to AWS)")
     return 1 if missing else 0
 
 

@@ -14,7 +14,7 @@ a given date now.
 | From | 1940 | 2015-01-15 (forecast, ds084.1); 2015-07-08 (final analysis, ds083.3) | 2014-07-30 18 UTC |
 | Up to | about 5 days ago (CDS); about 2–3 months ago (NCAR) | a few days ago | the current hour |
 | Account | CDS: free, with an API key in `~/.cdsapirc`; NCAR: none | none | none |
-| Size of one time | about 30 MB from NCAR for a 40° × 80° area (only the area is read) | about 280 MB (whole globe, one GRIB2 file) | 355 MB (`wrfprsf`) or 545 MB (`wrfnatf`) |
+| Size of one time | about 5 MB from NCAR for a 20° × 25° area, 30 MB for 40° × 80° (only the area is read) | 300–500 MB (whole globe, one GRIB2 file; 2020: about 300 MB, late 2026: about 500 MB) | 355–415 MB (`wrfprsf`) or about 545 MB (`wrfnatf`) |
 | erftools command | `era5_to_erf` | `gfs_to_erf` | `NativeHRRR` (Python); `hrrr_diagnostics` only plots |
 
 ## ERA5
@@ -51,9 +51,10 @@ a given date now.
   the water vapor from RH and T on each level. Vertical velocity (from 100 hPa down) and cloud
   and rain water (from 50 hPa down) are zero above those levels.
 - No surface files: `gfs_to_erf` writes the initial state only (one file per time).
-- **For lateral forcing from GFS,** run `gfs_to_erf --forecast`. Each file is named with the
-  cycle time and the forecast hour (`ERF_IC_2020_08_26_00_00_024.bin`), 3 hours apart, so
-  `erf.custom_binary.data_interval_in_hrs = 3`.
+- **For lateral forcing from GFS,** run `gfs_to_erf --forecast-hours H`. Each file is named
+  with the cycle time and the forecast hour (`ERF_IC_2020_08_26_00_00_024.bin`), 3 hours
+  apart, so `erf.custom_binary.data_interval_in_hrs = 3`. `--forecast` alone takes all 120
+  hours.
 
 ## HRRR
 
@@ -71,7 +72,8 @@ a given date now.
 ## Choosing
 
 - **Hurricane or ocean case, past dates:** ERA5 from NCAR, route 3. Use the CDS only if the
-  dates are within the last 3 months.
+  dates are within the last 3 months. If the CDS can't be reached, GFS is the alternative for
+  recent dates.
 - **Hurricane case, a forecast from a recent cycle:** GFS, route 3 with `--forecast`.
 - **Terrain or land, continental US, after mid-2014, at a few km or finer:** HRRR through WPS,
   route 2.
