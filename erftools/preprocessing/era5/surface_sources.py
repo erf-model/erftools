@@ -165,6 +165,19 @@ def ncar_open(path, time, base_urls=NCAR_URLS, tries=3, wait=10.0):
     """The NCAR file path (as ncar_file gives it), opened from the first of base_urls that has
     it; FileNotFoundError if none does.  THREDDS turns connections away when it's busy, so it is
     tried a few times, wait seconds apart, before the next server."""
+    return ncar_read(path, time, lambda ds: ds, base_urls, tries, wait, close=False)
+
+
+# The errors of a server that fails partway: netCDF4 raises OSError when a file can't be
+# opened, and RuntimeError ("NetCDF: Access failure") when a busy THREDDS server drops a read
+NCAR_READ_ERRORS = (OSError, RuntimeError)
+
+
+def ncar_read(path, time, read, base_urls=NCAR_URLS, tries=3, wait=10.0, close=True):
+    """read(ds) of the NCAR file path, from the first of base_urls where both the open and the
+    read succeed; FileNotFoundError if none does.  THREDDS turns connections away when it's
+    busy, at the open or during a read, so each try opens the file again; it is tried a few
+    times, wait seconds apart, before the next server (AWS, read once)."""
     import netCDF4
     errors = []
     for url in base_urls:
@@ -173,13 +186,30 @@ def ncar_open(path, time, base_urls=NCAR_URLS, tries=3, wait=10.0):
             if attempt:
                 time_mod.sleep(wait)
             try:
-                return netCDF4.Dataset(f"{url}/{path}" + ("#mode=bytes" if aws else ""))
-            except OSError as e:
+                ds = netCDF4.Dataset(f"{url}/{path}" + ("#mode=bytes" if aws else ""))
+            except NCAR_READ_ERRORS as e:
                 errors.append(f"{url}: {e}")
+                continue
+            try:
+                result = read(ds)
+            except NCAR_READ_ERRORS as e:
+                errors.append(f"{url}: {e} (reading)")
+                _close(ds)
+                continue
+            if close:
+                _close(ds)
+            return result
     raise FileNotFoundError(
         f"can't read {path} (for {time:%Y-%m-%d %H:%M}) from NCAR's ERA5 copy ("
         + "; ".join(errors) + ").  It lags CDS by a few months, so recent dates need "
         "source='cds'")
+
+
+def _close(ds):
+    try:
+        ds.close()
+    except Exception:   # a dataset whose server has gone away may not close cleanly
+        pass
 
 
 def _times(var_name, ds):
@@ -194,7 +224,8 @@ def read_surface_ncar(time, area, base_urls=NCAR_URLS):
     fields, lats, lons = {}, None, None
     for name, (stream, _, var) in NCAR_VARS.items():
         path, key = ncar_file(name, time)
-        with ncar_open(path, time, base_urls) as ds:
+
+        def read(ds):
             jsl, isl = _area_indices(ds["latitude"][:], ds["longitude"][:], area)
             if stream.startswith("fc."):
                 n = _times("forecast_initial_time", ds).index(key)
@@ -204,10 +235,13 @@ def read_surface_ncar(time, area, base_urls=NCAR_URLS):
                 lead = (0,)
             else:
                 lead = (_times("time", ds).index(key),)
-            fields[name] = np.ma.concatenate([ds[var][lead + (jsl, s)] for s in isl], axis=1)
-            if lats is None:
-                lats = ds["latitude"][jsl]
-                lons = np.concatenate([ds["longitude"][s] for s in isl])
+            field = np.ma.concatenate([ds[var][lead + (jsl, s)] for s in isl], axis=1)
+            return (field, ds["latitude"][jsl],
+                    np.concatenate([ds["longitude"][s] for s in isl]))
+
+        fields[name], la, lo = ncar_read(path, time, read, base_urls)
+        if lats is None:
+            lats, lons = la, lo
     return surface_fields(time, lats, lons, fields)
 
 
