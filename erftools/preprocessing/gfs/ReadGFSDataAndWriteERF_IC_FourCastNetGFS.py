@@ -9,7 +9,7 @@ from scipy.interpolate import interp1d
 
 from erftools.preprocessing import calculate_utm_zone
 from erftools.preprocessing import write_binary_vtk_structured_grid
-from erftools.preprocessing.gfs.IO import write_binary_vtk_cartesian
+from erftools.preprocessing import erf_grid
 from erftools.preprocessing.plotting import plot_1d
 from erftools.utils.microphysics import p_sat, state_on_pressure_level
 from erftools.data import load_txt
@@ -141,10 +141,13 @@ def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 	nlats = len(unique_lats)
 	nlons = len(unique_lons)
 
+	# The data's longitudes run from 0 to 360 degrees
 	lat_max = area[0]
-	lon_min = 360.0 + area[1]
+	lon_min = area[1] % 360.0
 	lat_min = area[2]
-	lon_max = 360.0 + area[3]
+	lon_max = area[3] % 360.0
+	if lon_max < lon_min:
+		raise ValueError(f"area {area} crosses 0 degrees longitude, which this reader can't subset")
 
 	print("Lat/lon min/max are ", lat_min, lat_max, lon_min, lon_max)
 
@@ -315,9 +318,15 @@ def ReadGFS_3DData_FourCastNetGFS(file_path, area, is_IC):
 									 nz, k_to_delete, True,
 									 dict(scalars, rh=rh_3d, temperature=temp_3d), velocity)
 
-	write_binary_vtk_cartesian(datetime_str + "_" + forecast_hour, output_binary, domain_lats, domain_lons,
-							   x_grid, y_grid, z_grid,
-							   nx, ny, nz, k_to_delete, lambert_conformal, scalars)
+	# The ERF grid's longitudes come from the projection, in [-180, 180)
+	erf_lons = (domain_lons + 180.0) % 360.0 - 180.0
+	if np.any(np.diff(erf_lons) <= 0):
+		raise ValueError(f"area {area} crosses 180 degrees longitude, which this reader can't handle")
+	erf_grid.write_erf_grid_files(datetime_str + "_" + forecast_hour, output_binary, domain_lats, erf_lons,
+								  x_grid, y_grid, z_grid,
+								  nx, ny, nz, k_to_delete, lambert_conformal, scalars,
+								  lon_offset=0.0, vtk_dir="./Output/",
+								  extents_file="Output/domain_extents.txt")
 
 	scalars_for_ERF = {
 		 "uvel": uvel_3d,

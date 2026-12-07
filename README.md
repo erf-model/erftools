@@ -146,6 +146,11 @@ downloaded again.
 gfs_to_erf input_for_Laura
 srun -n 32 era5_to_erf input_for_Henri --forecast-hours 72 --interval-hours 3
 ```
+Both use the data on pressure levels.  ERF's file gets heights, winds, temperature and moisture
+from the data, and the dry density and potential temperature from them at each level's own
+pressure.  The mixing ratios ERF uses come from ERA5's specific humidity and contents, or from
+GFS's relative humidity.  The vertical velocity comes from ERA5's omega (converted to m/s) or
+GFS's geometric vertical velocity.
 ERA5 comes from the Copernicus CDS (needs an account) or NSF NCAR's copy (no account;
 `--source ncar`).  CDS's GRIB is packed and NCAR's netCDF is single precision, so the two
 agree to about one part in a million rather than exactly.  See
