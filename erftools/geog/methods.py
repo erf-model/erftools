@@ -7,8 +7,8 @@ lat/lon->index mapping.
 Continuous fields
   * ``nearest``         value of the source cell containing the model point.
   * ``bilinear``        bilinear in source-index space at the model point
-                        (missing-aware: weights of missing neighbours dropped
-                        and the rest renormalised).
+                        (missing-aware: weights of missing neighbors dropped
+                        and the rest renormalized).
   * ``bicubic``         cubic B-spline (scipy.ndimage.map_coordinates order 3);
                         only for sources without missing values.
   * ``cell_bilinear``   average of the bilinear surface over the model cell,
@@ -41,7 +41,7 @@ F = np.float32
 
 
 def _subpoints(grid, n):
-    """lat/lon of N x N sub-cell centres for every memory mass cell -> [n*n, ny, nx]."""
+    """lat/lon of N x N sub-cell centers for every memory mass cell -> [n*n, ny, nx]."""
     I, J = np.meshgrid(grid.i_m.astype(float), grid.j_m.astype(float))
     off = (np.arange(n) + 0.5) / n - 0.5
     ox, oy = np.meshgrid(off, off)

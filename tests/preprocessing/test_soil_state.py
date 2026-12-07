@@ -39,7 +39,7 @@ def test_regridder_never_mixes_water():
 
 
 def test_levels_to_layers():
-    zs = HL.layer_centres(HL.NOAHMP_DZS)
+    zs = HL.layer_centers(HL.NOAHMP_DZS)
     assert np.allclose(zs, [0.05, 0.25, 0.70, 1.50])
     f = (280.0 - 2.0 * _config.RUC_DEPTHS)[:, None]
     assert np.allclose(HL.soil_levels_to_layers(_config.RUC_DEPTHS, f, zs)[:, 0], 280.0 - 2.0 * zs)
@@ -51,7 +51,7 @@ def test_levels_to_layers():
 def test_soil_profile_default_no_lapse_adjustment():
     land, xo, yo, regrid, hgt_new = _setup(hgt_new=2500.0)
     f, st = HL.soil_state_from_hrrr(land, regrid, hgt_new, np.ones(xo.shape), tmn=275.0)
-    zs = HL.layer_centres(HL.NOAHMP_DZS)
+    zs = HL.layer_centers(HL.NOAHMP_DZS)
     assert np.allclose(f["TSLB"], (280.0 - 2.0 * zs)[:, None, None])  # HRRR's profile as is
     assert st["adjust_soil_temp"] is False and st["lapse_rate_K_per_m"] is None
 
@@ -61,7 +61,7 @@ def test_soil_profile_and_lapse_adjustment():
     lm = np.ones(xo.shape)
     f, st = HL.soil_state_from_hrrr(land, regrid, hgt_new, lm, tmn=275.0, sst=277.0,
                                     adjust_soil_temp=True)
-    zs = HL.layer_centres(HL.NOAHMP_DZS)
+    zs = HL.layer_centers(HL.NOAHMP_DZS)
     expect = 280.0 - 2.0 * zs - TR.STD_LAPSE * 500.0  # new ground 500 m above HRRR's
     assert np.allclose(f["TSLB"], expect[:, None, None])
     assert np.allclose(f["SMOIS"], (0.2 + 0.05 * zs)[:, None, None])
@@ -99,7 +99,7 @@ def test_wrfnat_like_file_needs_fallback():
         raise AssertionError("a moisture-only, 1 cm deep soil column was accepted")
     f, st = HL.soil_state_from_hrrr(nat, regrid, hgt_new, lm, tmn=275.0, fallback="skin_tmn",
                                     adjust_soil_temp=True)
-    zs = HL.layer_centres(HL.NOAHMP_DZS)
+    zs = HL.layer_centers(HL.NOAHMP_DZS)
     skin = 268.0 - TR.STD_LAPSE * 500.0
     expect = skin + (275.0 - skin) * zs / HL.NOAHMP_ZBOT
     assert np.allclose(f["TSLB"], expect[:, None, None])

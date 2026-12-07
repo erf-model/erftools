@@ -70,7 +70,7 @@ RUC_DEPTHS = np.array([0.0, 0.01, 0.04, 0.10, 0.30, 0.60, 1.00, 1.60, 3.00])  # 
 
 
 def synthetic_hrrr_land(ny=12, nx=14, dx=3000.0, hgt=None, lake=((4, 7), (5, 8))):
-    """A read_hrrr_land-like Dataset on a regular 3 km grid (dims y, x; x / y in metres):
+    """A read_hrrr_land-like Dataset on a regular 3 km grid (dims y, x; x / y in meters):
     land except a rectangular lake (rows lake[0], columns lake[1], end exclusive). Soil:
     SOIL_T = 280 - 2 z [K] (z depth in m), SOIL_M = 0.2 + 0.05 z, SOIL_L = 0.9 SOIL_M;
     on the lake every field is 999 so any leak of water values is obvious."""

@@ -39,7 +39,7 @@ The grid uses namelist.wps names. Pass them with `--grid namelist.wps` (or `--na
 e_sn, dx, dy, ref_lat, ref_lon, truelat1, truelat2, stand_lon, ref_x, ref_y and map_proj) or
 with flags such as `--e_we 402 --dx 250 ...`. The default grid is:
 - lambert projection, truelat1 = truelat2 = 38.5, stand_lon = -97.5, sphere R = 6 370 000 m
-- ref (centre) point 38.9562, -106.9880
+- ref (center) point 38.9562, -106.9880
 - dx = dy = 500 m, e_we = e_sn = 202 (201 x 201 mass points)
 
 In Python:
@@ -63,7 +63,7 @@ Lambert conformal is implemented. Other `map_proj` values raise `NotImplementedE
 | `grid.py` | Grid and projection. Two back ends: `wps_f32` is a transcription of WPS `module_map_utils` (set_lc/ijll_lc/llij_lc), get_map_factor, get_rotang and Coriolis, evaluated in REAL*4. `pyproj` is pyproj LCC on the sphere in float64, with map factors from `get_factors` and the rotation from the cone convergence n(λ-λ0). Fields cover the domain plus a 3-point halo (geogrid's memory region). |
 | `dataset.py` | `GeogridTiles` reads the tile bytes directly, driven by `index` keys: projection, known_*, dx/dy, tile_x/y/z, tile_z_start/end, tile_bdr, wordsize, signed, endian, row_order, scale_factor, missing_value, type, category_min/max, units and description. It provides memory-mapped sub-window reads, so the 1.8 GB NLCD tile is never read whole, and an index sha256 for provenance. `open_source()` is the factory for adding new readers (see below). |
 | `f32.py` | Single-precision helpers. numpy float32 gives + - * / sqrt. glibc's `sinf/cosf/tanf/atanf/atan2f/powf/log10f` are called through ctypes, which are the same functions gfortran's REAL*4 intrinsics call. |
-| `wps_interp.py` | Vectorised `four_pt`, `sixteen_pt`, `average_4pt`, `average_16pt`, `wt_average_4pt/16pt`, `nearest_neighbor` and `search(depth)`, with geogrid's fall-through chain semantics and edge clamping. |
+| `wps_interp.py` | Vectorized `four_pt`, `sixteen_pt`, `average_4pt`, `average_16pt`, `wt_average_4pt/16pt`, `nearest_neighbor` and `search(depth)`, with geogrid's fall-through chain semantics and edge clamping. |
 | `wps_engine.py` | Ports of geogrid's `calc_field`: `average_gcell` / categorical accumulation (each source pixel goes to its nearest model point), the interpolator chain for points with no pixel, `masked=water/land` with `fill_missing`, scale factors, fractions, LANDMASK and the dominant-category rules. |
 | `methods.py` | Our methods in float64: `nearest`, `bilinear` (missing-aware), `bicubic`, `cell_bilinear` (cell average of the bilinear surface on an N x N sub-grid), `area_mean` (area-weighted mean over the overlapping source cells), `area_fraction` (area fraction of each category) and `nearest_valid` gap fill. |
 | `filters.py` | WPS `smth_desmth_special`, `smth_desmth` and `one_two_one`, plus `none`, `gaussian(sigma_m)`, `shapiro(order, passes)` and `slope_limited(max_slope, metric, max_curvature)`. It also has the slope and curvature diagnostics. |
@@ -103,7 +103,7 @@ with no `index` file that holds `*.tif` tiles.
 | field | source | geogrid processing as reproduced |
 |---|---|---|
 | LANDUSEF / LU_INDEX / LANDMASK (modis) | modis_landuse_20class_30s_with_lakes | Categorical accumulation: each 30" pixel is assigned to its nearest model point (nint of the REAL*4 LCC coordinates). Cells that get no pixel take `nearest_neighbor`. Then fractions. LANDMASK = 1 if water (17+21) < 0.5. LU_INDEX is the largest non-water category on land and the largest water category on water. |
-| LANDUSEF (nlcd) | nlcd2011_ll_9s (40 fraction levels) | `average_gcell(0.0)`: the threshold 0 x src_dx x 111 <= dx_km is met, so each 9" pixel's 40 values are summed into its nearest model point, averaged, scaled by 0.1 and normalised. Water is category 17. |
+| LANDUSEF (nlcd) | nlcd2011_ll_9s (40 fraction levels) | `average_gcell(0.0)`: the threshold 0 x src_dx x 111 <= dx_km is met, so each 9" pixel's 40 values are summed into its nearest model point, averaged, scaled by 0.1 and normalized. Water is category 17. |
 | HGT_M | topo_gmted2010_30s | `average_gcell(4.0)` is inactive because 4 x 0.00833° x 111 = 3.7 km > 0.5 km, so the chain is `four_pt` then `average_4pt`. Then `smth_desmth_special`, 1 pass, on the haloed memory array. |
 | SOILCTOP/SCT_DOM, SOILCBOT/SCB_DOM | soiltype_top/bot_30s | As for MODIS land use. Dominant = first maximum fraction. |
 | SOILTEMP | soiltemp_1deg | `sixteen_pt` → `four_pt` → `average_4pt` → `average_16pt` → `search`. Masked over water (fill 0). Missing value 0, scale 0.01. |
@@ -118,7 +118,7 @@ geogrid details that are reproduced:
 - Its float32 operation order and the 3-point halo, which the smoother reads.
 - The signed-word rule `ival > 2^(n-1)` from `read_geogrid.c`.
 - Scaling is skipped for values that equal the fill value.
-- `search` increments the BFS depth once per queued neighbour.
+- `search` increments the BFS depth once per queued neighbor.
 - The `wt_average_4pt` y-clamp typo (`ifx < start_y`).
 - `sixteen_pt` replaces zeros with 1e-20.
 - The halo-edge `rotang` is one-sided.
@@ -146,7 +146,7 @@ No water masking is applied, so every cell has a physical value. Set `masked: "w
 field to get geogrid-style fill values instead.
 
 **Terrain filter design (`slope_limited`).** This is a flux-form nonlinear diffusion.
-- A cell is flagged when its centred, map-factor-scaled |∇h| exceeds `max_slope`. Optionally a
+- A cell is flagged when its centered, map-factor-scaled |∇h| exceeds `max_slope`. Optionally a
   cell is also flagged when its grid-scale curvature |δ²h|/Δx exceeds `max_curvature`.
 - Every face that touches a flagged cell carries the flux κ(h_R - h_L), with κ = 0.2 (stable and monotone).
 - No flux crosses the domain boundary. The filter iterates until no cell is flagged.
@@ -189,11 +189,11 @@ reaches max |diff| = 0.
 | XLAT/XLONG (M, U, V, C) | max 1.5e-5° (1 ulp) | same | float64 projection rounded once vs. a REAL*4 chain |
 | MAPFAC M/U/V | 2.4e-7 | same | float rounding |
 | F, E | rel 3.2e-7 | same | float rounding |
-| SINALPHA / COSALPHA | 1.9e-3 / 2.1e-4 | same | geogrid's are centred differences of REAL*4 lat/lon over 1 km (Δλ ≈ 0.009°, ulp 7.6e-6°), so they carry ~1 % noise. The same finite-difference formula on float64 lat/lon agrees with our analytic value to 5e-10. |
+| SINALPHA / COSALPHA | 1.9e-3 / 2.1e-4 | same | geogrid's are centered differences of REAL*4 lat/lon over 1 km (Δλ ≈ 0.009°, ulp 7.6e-6°), so they carry ~1 % noise. The same finite-difference formula on float64 lat/lon agrees with our analytic value to 5e-10. |
 | HGT_M mine − ref | mean −0.02, rms 7.09, max 119.5 m | same | Before our filter: rms 6.5, max 39 m, from cell averaging vs. point bilinear plus the WPS smoother. The filter adds rms 2.9 m, at the steepest cells only. |
 | max slope | 0.500 (26.5°) vs 0.617 (31.7°) | same | by design |
 | LANDMASK agreement | 99.97 % (13 cells) | 99.98 % (9 cells) | lake-edge cells near 50 % water |
-| LU_INDEX agreement | 97.8 % (906 cells) | 95.2 % (1940 cells) | geogrid samples a few nearest pixels per cell (30": 0–2 pixels, the rest take a nearest neighbour; 9": ~4–6 pixels); ours is the exact area overlap. In the differing cells our top fraction has median 0.50 and the second has 0.44, so these cells are genuinely mixed (mostly 7↔10, 10→1, 5→1). Domain-mean class fractions agree to 0.001 / 0.0001. |
+| LU_INDEX agreement | 97.8 % (906 cells) | 95.2 % (1940 cells) | geogrid samples a few nearest pixels per cell (30": 0–2 pixels, the rest take a nearest neighbor; 9": ~4–6 pixels); ours is the exact area overlap. In the differing cells our top fraction has median 0.50 and the second has 0.44, so these cells are genuinely mixed (mostly 7↔10, 10→1, 5→1). Domain-mean class fractions agree to 0.001 / 0.0001. |
 | SCT_DOM / SCB_DOM | 99.47 % / 99.11 % | 99.57 % / 99.21 % | Area weighting, plus our LANDMASK-consistent rule. The reference has 61 water cells with non-water soil and 21 land cells with soil 14; ours has 0 and 7 (7 = land cells whose soil map is entirely water). |
 | SOILTEMP (land) | mean +0.047 K, rms 0.050 K | same | bilinear vs. sixteen_pt on 1° data |
 | ALBEDO12M / SNOALB (land) | rms 0.006 / 0.04 % | same | cell-averaged bilinear vs. four_pt |
@@ -206,7 +206,7 @@ because geogrid writes fill values there.
 
 ### Terrain options (`tests/geog/terrain_filters.py`; full table in `optionB/terrain_options.txt`)
 
-Slope is the centred |∇h|·m (m/m). "chg" columns compare with the unfiltered field. "vs geogrid"
+Slope is the centered |∇h|·m (m/m). "chg" columns compare with the unfiltered field. "vs geogrid"
 is the rms difference from the reference HGT_M.
 
 | horizontal | filter | max slope (deg) | rms / max chg (m) | rms vs geogrid |

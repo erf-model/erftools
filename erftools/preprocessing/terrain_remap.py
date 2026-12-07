@@ -50,7 +50,7 @@ BELOW_TOL = 1e-9    # in ln p: a target this close to the lowest source level is
 # ---------------------------------------------------------------------------------------
 
 def virtual_temperature(T, qv):
-    """T_v from temperature and water-vapour mixing ratio."""
+    """T_v from temperature and water-vapor mixing ratio."""
     return T * (1.0 + qv * R_v / R_d) / (1.0 + qv)
 
 
@@ -268,7 +268,7 @@ class RemappedHRRR(NativeHRRR):
 
 def remap_snapshot(snap, hgt_new, eta, p_top=10000.0, lapse_rate=STD_LAPSE, check='warn'):
     """Rebuild a NativeHRRR snapshot (on its hybrid levels, set_output_grid already called)
-    over the terrain hgt_new (output mass points, (south_north, west_east) array, metres).
+    over the terrain hgt_new (output mass points, (south_north, west_east) array, meters).
 
     eta: full (staggered) eta levels of the output column (same as the snapshot's);
     p_top: model top pressure [Pa]. Returns (RemappedHRRR, stats dict, diag Dataset)."""

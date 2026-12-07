@@ -93,8 +93,8 @@ def face_slopes(h, dx, dy, mapfac=None):
 
 
 def max_slope(h, dx, dy, mapfac=None):
-    """Max slope magnitude (m/m) from centred differences at mass points, and
-    max face slope; centred-difference definition matches the reference README."""
+    """Max slope magnitude (m/m) from centered differences at mass points, and
+    max face slope; centered-difference definition matches the reference README."""
     h = np.asarray(h, float)
     mf = np.ones_like(h) if mapfac is None else np.asarray(mapfac, float)
     gx = (h[1:-1, 2:] - h[1:-1, :-2]) / (2 * dx) * mf[1:-1, 1:-1]
@@ -106,7 +106,7 @@ def max_slope(h, dx, dy, mapfac=None):
 
 
 def grad_mag(h, dx, dy, mapfac):
-    """Centred-difference |grad h| at every point (one-sided at the edges), m/m."""
+    """Centered-difference |grad h| at every point (one-sided at the edges), m/m."""
     gy, gx = np.gradient(np.asarray(h, float), dy, dx)
     return np.hypot(gx, gy) * mapfac
 
@@ -125,7 +125,7 @@ def slope_limited(h, dx, dy, max_slope=0.4, mapfac=None, kappa=0.2, max_iter=200
                   metric="gradient", max_curvature=None):
     """Conservative flux-form diffusion acting only where the terrain is too steep.
 
-    metric="gradient": a cell is flagged when its centred |grad h| (map-factor
+    metric="gradient": a cell is flagged when its centered |grad h| (map-factor
     scaled) exceeds max_slope, or -- if max_curvature is given -- when its
     grid-scale curvature exceeds max_curvature; every face touching a flagged
     cell carries the diffusive flux kappa*(h_R - h_L).

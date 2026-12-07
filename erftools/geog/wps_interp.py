@@ -1,4 +1,4 @@
-"""Vectorised Python re-implementations of geogrid's point interpolators.
+"""Vectorized Python re-implementations of geogrid's point interpolators.
 
 Transcribed from WPS v4.4 geogrid/src/interp_module.F (read-only reference),
 including its REAL*4 arithmetic order, edge clamping and fall-through rules:
@@ -242,8 +242,8 @@ def search(t, xx, yy, msg, depth=1200):
             i, j, dep = q.popleft()
             if t.get(i, j) != msg:
                 found = (i, j)
-            # WPS increments qdata%depth in place for every neighbour it queues,
-            # so successive neighbours of one point get depth d+1, d+2, ...
+            # WPS increments qdata%depth in place for every neighbor it queues,
+            # so successive neighbors of one point get depth d+1, d+2, ...
             for (a, b) in ((i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1)):
                 if t.sx <= a <= t.ex and t.sy <= b <= t.ey and (a, b) not in seen and dep < depth:
                     dep += 1

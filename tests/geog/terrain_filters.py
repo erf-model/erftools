@@ -50,7 +50,7 @@ def main(outpath=None):
              ("slope_limited", {"max_slope": 0.3}),
              ("slope_limited", {"max_slope": 0.5, "metric": "face"}),
              ("slope_limited", {"max_slope": 0.5, "max_curvature": 0.4})]
-    pr("Terrain options on the SAIL 500 m grid (GMTED2010 30\" source). slope = |grad h| from centred")
+    pr("Terrain options on the SAIL 500 m grid (GMTED2010 30\" source). slope = |grad h| from centered")
     pr("differences x map factor (m/m); 'face' = max one-sided face slope; dmean = domain-mean change")
     pr("(conservation); rms/max vs geogrid = difference from the reference geo_em HGT_M.")
     pr("%-14s %-34s %6s %5s %5s %5s %6s %6s %6s %7s %7s %7s %6s %6s" % (

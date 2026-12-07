@@ -131,7 +131,7 @@ def test_snowc_threshold_and_hrrr_cover():
         raise AssertionError("snowc='hrrr' without HRRR SNOWC was accepted")
 
 
-def test_flat_or_sparse_neighbourhood_has_no_gradient():
+def test_flat_or_sparse_neighborhood_has_no_gradient():
     land = _config.synthetic_hrrr_land(ny=NY, nx=NX)  # flat 2000 m
     land["SNOW"] = (("y", "x"), np.full((NY, NX), 300.0))
     slope, fmax = HL.local_gradient(land["SNOW"].values, land["HGT"].values,

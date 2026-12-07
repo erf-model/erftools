@@ -7,9 +7,9 @@
 ``window``.  The WPS method (``tile_of``/``read_tile``) is not supported.
 
 All tiles in the directory must share one regular lat/lon grid (same pixel
-size, pixel centres on one lattice).  The global index follows the geogrid
+size, pixel centers on one lattice).  The global index follows the geogrid
 convention: 1-based, x increasing east, y increasing north, with x = 1 at the
-first pixel centre east of 180 W and y = 1 at the first pixel centre north of
+first pixel center east of 180 W and y = 1 at the first pixel center north of
 90 S.  Overlapping tile edges (3DEP tiles carry a 6-pixel overlap) must agree;
 ``check_overlaps()`` reports the largest disagreement.
 
@@ -126,15 +126,15 @@ class GeoTiffMosaic:
             raise ValueError("%s: pixel size %g differs from %g" % (f, d, self.dx))
         tp = tags[TAG_TIEPOINT]
         i0, j0, lon0, lat0 = float(tp[0]), float(tp[1]), float(tp[3]), float(tp[4])
-        if gk.get(GK_RASTER_TYPE, 1) == 2:          # PixelIsPoint: tiepoint is a pixel centre
+        if gk.get(GK_RASTER_TYPE, 1) == 2:          # PixelIsPoint: tiepoint is a pixel center
             i0, j0 = i0 + 0.5, j0 + 0.5
-        # centre of pixel (col 0, row 0)
+        # center of pixel (col 0, row 0)
         lonc = lon0 + (0.5 - i0) * d
         latc = lat0 - (0.5 - j0) * d
         xs = (lonc - self.lon1) / d + 1.0
         ys = (latc - self.lat1) / d + 1.0
         if abs(xs - round(xs)) > 1e-3 or abs(ys - round(ys)) > 1e-3:
-            raise ValueError("%s: pixel centres are off the common lattice (%g, %g)" % (f, xs, ys))
+            raise ValueError("%s: pixel centers are off the common lattice (%g, %g)" % (f, xs, ys))
         self._tiles[f] = (int(round(xs)), int(round(ys)), ncols, nrows)
         return float(tags.get(TAG_NODATA, "nan"))
 
