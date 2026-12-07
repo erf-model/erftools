@@ -177,7 +177,7 @@ class WpsLambertF32:
 
     @staticmethod
     def rotang(xlat, xlon):
-        """get_rotang on a full memory array [j, i] (centred in j, one-sided at the ends)."""
+        """get_rotang on a full memory array [j, i] (centered in j, one-sided at the ends)."""
         xlat = np.asarray(xlat, F)
         xlon = np.asarray(xlon, F)
         R = m.RAD_PER_DEG

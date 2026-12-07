@@ -99,7 +99,7 @@ print(noahmp_input.check_noahmp_inputs(inp))                     # {'ok': True, 
 | SHDMIN, SHDMAX | GREENFRAC | 100 x min / max over the 12 months |
 | SNOALB | SNOALB | percent / 100; water 0.08 (as ALBBCK) |
 | TMN | SOILTEMP, HGT_M | SOILTEMP - 0.0065 HGT_M on land, SST on water |
-| TSLB, SMOIS, SH2O, ZS, DZS | HRRR RUC soil levels (TSOIL, SOILW, SOILL) | land-only bilinear, linear in depth to the layer centres (default 0-10, 10-40, 40-100, 100-200 cm); option `adjust_soil_temp=True`: TSLB + 0.0065 (HGT_HRRR - HGT); water: TSLB = SST, SMOIS = SH2O = 1; SH2O = SMOIS when the file has no SOILL |
+| TSLB, SMOIS, SH2O, ZS, DZS | HRRR RUC soil levels (TSOIL, SOILW, SOILL) | land-only bilinear, linear in depth to the layer centers (default 0-10, 10-40, 40-100, 100-200 cm); option `adjust_soil_temp=True`: TSLB + 0.0065 (HGT_HRRR - HGT); water: TSLB = SST, SMOIS = SH2O = 1; SH2O = SMOIS when the file has no SOILL |
 | SNOW, SNOWH | HRRR WEASD, SNOD | land-only bilinear (default; option `snow_method='elevation'`, below); SNOWH = SNOW / HRRR's local density (200 kg m-3 if HRRR has no depth) |
 | SNOWC | HRRR SNOWC | HRRR's cover fraction, land-only bilinear, 0 where SNOW = 0 (default); `snowc='threshold'`: 1 where SNOW >= 10 kg m-2 (real.exe) |
 | CANWAT | HRRR CNWAT | land-only bilinear (Noah-MP reads it, then starts from 0) |
@@ -119,10 +119,10 @@ other option in the `LAND_STATE_OPTIONS` global attribute (JSON).
   HGT), as WRF real.exe adjust_soil_temp_new (per WRF documentation, not verified against
   source here). `lapse_rate` sets the 0.0065 K/m.
 - `snow_method='elevation'`: fits, at every HRRR land point, the weighted least-squares
-  slope of HRRR's own SWE against HRRR's terrain over a neighbourhood and applies it to the
+  slope of HRRR's own SWE against HRRR's terrain over a neighborhood and applies it to the
   height difference, SWE = SWE_i + b (HGT - HGT_i), clipped to >= 0. Where HRRR's SWE is
   linear in its terrain this is exact; across a snowline the linear fit smears snow a
-  little below it. Its parameters are tunable and case-dependent: `radius` (neighbourhood,
+  little below it. Its parameters are tunable and case-dependent: `radius` (neighborhood,
   m; Gaussian weights), `min_points` and `min_relief` (no slope below them), `max_gradient`
   (slope clip, kg m-2 per m) and `cap='local_max'` (SWE bounded by the largest HRRR SWE
   within the radius; `cap=None` for none). The defaults (9000 m, 6, 50 m, 1 kg m-2 per m,
@@ -144,7 +144,7 @@ The required list in `check_noahmp_inputs` is that of the Noah-MP reader
 SOUTH-NORTH_GRID_DIMENSION, DX, DY, TRUELAT1/2, STAND_LON, MAP_PROJ, GRID_ID, ISWATER, ISURBAN,
 ISICE, MMINLU, SIMULATION_START_DATE, I/J_PARENT_START, PARENT_GRID_RATIO; the fields XLAT,
 XLONG, HGT, TMN, IVGTYP, ISLTYP, CANWAT, TSK, SNOW, SNOWC, SHDMIN, SHDMAX, TSLB, SMOIS and DZS.
-The namelist's `soil_thick_input` should match DZS. The real.exe behaviour above is as
+The namelist's `soil_thick_input` should match DZS. The real.exe behavior above is as
 documented for WRF; there is no WRF source in this repository to check it against.
 Tests: `python tests/preprocessing/test_*.py` (`ERFTOOLS_HRRR_GRIB`, `ERFTOOLS_HRRR_SOIL_GRIB`
 and `ERFTOOLS_WRFINPUT` enable the tests on real files).

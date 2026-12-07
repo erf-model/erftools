@@ -4,8 +4,8 @@
 
 | Message or symptom | Cause | What to do |
 |---|---|---|
-| `era5_to_erf` stops after about 8 minutes with an error naming CDS | The CDS can't be reached (outage, DNS, network) | `scripts/check_data_availability.py era5-cds` checks in seconds; see https://status.ecmwf.int. For dates more than about 3 months old use `--source ncar`. For recent dates, offer GFS (route 3) as a labelled alternative, or rerun when the CDS is back |
-| A CDS error saying a licence has not been accepted | The ERA5 license hasn't been accepted on the CDS website | The user accepts it once, logged in, on the dataset's download page |
+| `era5_to_erf` stops after about 8 minutes with an error naming CDS | The CDS can't be reached (outage, DNS, network) | `scripts/check_data_availability.py era5-cds` checks in seconds; see https://status.ecmwf.int. For dates more than about 3 months old use `--source ncar`. For recent dates, offer GFS (route 3) as a labeled alternative, or rerun when the CDS is back |
+| A CDS error saying a license has not been accepted | The ERA5 license hasn't been accepted on the CDS website | The user accepts it once, logged in, on the dataset's download page |
 | CDS 401 / authentication error | Missing or wrong key in `~/.cdsapirc` | The user fixes the file following https://cds.climate.copernicus.eu/how-to-api. Don't print the file |
 | A CDS request sits "queued" for a long time | The CDS queue is busy | Wait, or use `--source ncar` if the date allows |
 | NCAR: "max connections reached", or `RuntimeError: NetCDF: Access failure` | NCAR's THREDDS server is busy: it refuses the open, or drops a read partway | erftools retries 3 times, at the open and during the read, then reads the AWS copy (slower, about 50 s per field). If it still stops (an erftools older than this fix, or AWS failing too), run the same command again; finished times are kept |

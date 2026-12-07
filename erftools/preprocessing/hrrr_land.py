@@ -12,7 +12,7 @@ points:
 2. LandRegridder: bilinear in HRRR's projected plane, restricted to valid (land) source
    points so that land and water never mix; a point with no valid corner takes the nearest
    valid source point.
-3. soil_state_from_hrrr: soil levels -> LSM layer centres (linear in depth); optionally
+3. soil_state_from_hrrr: soil levels -> LSM layer centers (linear in depth); optionally
    (adjust_soil_temp=True) the soil temperature adjusted to the new terrain with a constant
    lapse rate, as WRF real.exe adjust_soil_temp_new (per WRF documentation, not verified
    against source here).
@@ -21,7 +21,7 @@ points:
    output terrain resolves much more than HRRR's 3 km terrain, method='elevation' makes SWE
    follow HRRR's own local SWE-vs-terrain gradient (tunable, see snow_from_hrrr).
 
-real.exe behaviour quoted here is as documented for module_initialize_real.F and
+real.exe behavior quoted here is as documented for module_initialize_real.F and
 share/module_soil_pre.F; there is no WRF source in this repository to check it against.
 """
 import os
@@ -143,7 +143,7 @@ def subset_to_points(land, xo, yo, margin=8):
 
 class LandRegridder:
     """Bilinear interpolation from a source grid with 1-D increasing x, y (HRRR projection,
-    metres) to output points xo, yo (any shape), restricted to valid source points: invalid
+    meters) to output points xo, yo (any shape), restricted to valid source points: invalid
     corners are dropped and the remaining weights renormalized, and an output point with no
     valid corner takes the nearest valid source point (cf. WPS's search fallback)."""
 
@@ -193,10 +193,14 @@ class LandRegridder:
         return out, nfall
 
 
-def layer_centres(dzs):
-    """ZS: depths [m] of the layer centres for layer thicknesses DZS."""
+def layer_centers(dzs):
+    """ZS: depths [m] of the layer centers for layer thicknesses DZS."""
     dzs = np.asarray(dzs, np.float64)
     return np.cumsum(dzs) - 0.5 * dzs
+
+
+# The former name, kept so existing scripts keep working
+layer_centres = layer_centers
 
 
 def soil_levels_to_layers(depth_src, f_src, zs):
@@ -220,7 +224,7 @@ def soil_state_from_hrrr(land, regrid, hgt_new, landmask, tmn=None, tsk=None, ss
     land: source Dataset (read_hrrr_land, optionally subset_to_points); regrid: LandRegridder
     to the output points; hgt_new, landmask: output terrain [m] and land mask (shape of the
     output points). Land points use land HRRR points only:
-      TSLB  = SOIL_T at ZS (layer centres of dzs, linear in depth); with adjust_soil_temp=True
+      TSLB  = SOIL_T at ZS (layer centers of dzs, linear in depth); with adjust_soil_temp=True
               also + lapse_rate (HGT_hrrr - hgt_new), HGT_hrrr being HRRR's terrain
               interpolated with the same land-only weights, as WRF real.exe
               adjust_soil_temp_new with the source terrain as TOPOSOIL (per WRF
@@ -231,7 +235,7 @@ def soil_state_from_hrrr(land, regrid, hgt_new, landmask, tmn=None, tsk=None, ss
     Water points: TSLB = sst (else tsk, else tmn), SMOIS = SH2O = 1 (real.exe's water values).
 
     fallback=None raises when the file has no soil temperature or its moisture stops above
-    the deepest layer centre (a wrfnat file). fallback='skin_tmn' then sets, on land,
+    the deepest layer center (a wrfnat file). fallback='skin_tmn' then sets, on land,
     TSLB(z) = TSK' + (TMN - TSK') z / NOAHMP_ZBOT with TSK' = HRRR skin temperature (SKINT,
     land-only weights; else tsk), + lapse_rate (HGT_hrrr - hgt_new) with adjust_soil_temp,
     and holds the deepest
@@ -241,7 +245,7 @@ def soil_state_from_hrrr(land, regrid, hgt_new, landmask, tmn=None, tsk=None, ss
     Returns (fields: TSLB/SMOIS/SH2O (nsoil, ...), ZS/DZS (nsoil,); stats dict)."""
     hgt_new = np.asarray(hgt_new, np.float64)
     land_out = np.asarray(landmask) > 0.5
-    zs = layer_centres(dzs)
+    zs = layer_centers(dzs)
     valid = land['LANDMASK'].values > 0.5
     hgt_src, nfall = regrid(land['HGT'].values, valid)
     dt = lapse_rate * (hgt_src - hgt_new) if adjust_soil_temp else np.zeros(hgt_new.shape)

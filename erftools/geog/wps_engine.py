@@ -8,7 +8,7 @@ in IEEE single precision.
 
 Known, documented deviation: for domains that straddle a source-tile boundary
 geogrid's result for a few grid points near that boundary depends on its tile
-traversal order (a point may receive a nearest-neighbour value from one tile
+traversal order (a point may receive a nearest-neighbor value from one tile
 and pixel counts from the next).  Here all tiles are accumulated first and only
 points without any pixel fall back to the interpolator chain.
 """
@@ -169,7 +169,7 @@ def calc_continuous(grid, src, spec, landmask, dom_dx):
 
 
 def calc_categorical(grid, src, spec, landmask, cat_range, dom_dx):
-    """calc_field for a categorical destination field: returns (unnormalised)
+    """calc_field for a categorical destination field: returns (unnormalized)
     category weights [cat, j, i] float32."""
     gcell, chain = parse_chain(spec["interp"])
     lat, _ = _mem_points(grid)

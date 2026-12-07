@@ -143,7 +143,7 @@ If something fails, see [references/troubleshooting.md](references/troubleshooti
 - **ERA5 from the CDS** (dates within about the last 3 months, which NCAR doesn't have yet):
   - say so;
   - give the command to rerun when the CDS is back;
-  - offer GFS as a labelled alternative for route 3, within the size the user approved.
+  - offer GFS as a labeled alternative for route 3, within the size the user approved.
 - **Don't mix sources** in one folder or one run: for example, ERA5 surface files with a
   GFS initial state.
 
