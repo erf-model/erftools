@@ -101,6 +101,71 @@ class TestNcarLayout(unittest.TestCase):
         self.assertIn("source='cds'", str(e.exception))
         self.assertIn("busy", str(e.exception))
 
+    def fake_server(self, failing_reads):
+        """A stand-in for netCDF4.Dataset whose THREDDS reads fail failing_reads times with
+        the error a busy THREDDS server gives partway through, then succeed; AWS always
+        succeeds.  Returns (Dataset, the log of opens, reads and closes)."""
+        log, left = [], [failing_reads]
+
+        class DS:
+            def __init__(self, url):
+                self.url = url
+                log.append(("open", url))
+
+            def value(self):
+                log.append(("read", self.url))
+                if "thredds" in self.url and left[0] > 0:
+                    left[0] -= 1
+                    raise RuntimeError("NetCDF: Access failure")
+                return self.url
+
+            def close(self):
+                log.append(("close", self.url))
+
+        return DS, log
+
+    def test_read_failure_is_retried(self):
+        """A read that fails after the open (as on 2026-12-07) is retried, and the file
+        opened again; each dataset is closed."""
+        import netCDF4
+        DS, log = self.fake_server(failing_reads=2)
+        with mock.patch.object(netCDF4, "Dataset", DS):
+            got = src.ncar_read("a/b.nc", TIME, lambda ds: ds.value(), tries=3, wait=0.0)
+        thredds = f"{src.NCAR_URLS[0]}/a/b.nc"
+        self.assertEqual(got, thredds)
+        self.assertEqual([e[0] for e in log], ["open", "read", "close"] * 3)
+
+    def test_read_failures_fall_back_to_aws(self):
+        import netCDF4
+        DS, log = self.fake_server(failing_reads=99)
+        with mock.patch.object(netCDF4, "Dataset", DS):
+            got = src.ncar_read("a/b.nc", TIME, lambda ds: ds.value(), tries=3, wait=0.0)
+        self.assertEqual(got, f"{src.NCAR_URLS[1]}/a/b.nc#mode=bytes")
+        self.assertEqual(sum(e[0] == "read" and "thredds" in e[1] for e in log), 3)
+
+    def test_other_errors_are_not_retried(self):
+        """A missing time in the file (ValueError) is not a server failure: no retry."""
+        import netCDF4
+        DS, log = self.fake_server(failing_reads=0)
+
+        def read(ds):
+            raise ValueError("2020-08-26 00:00 is not in list")
+
+        with mock.patch.object(netCDF4, "Dataset", DS):
+            with self.assertRaises(ValueError):
+                src.ncar_read("a/b.nc", TIME, read, tries=3, wait=0.0)
+        self.assertEqual([e[0] for e in log], ["open"])
+
+    def test_readers_retry_reads(self):
+        """read_surface_ncar and read_pressure_ncar go through ncar_read."""
+        from erftools.preprocessing.era5 import pressure_sources as ps
+        for module, reader in ((src, src.read_surface_ncar), (ps, ps.read_pressure_ncar)):
+            with mock.patch.object(module, "ncar_read",
+                                   side_effect=RuntimeError("stop")) as r:
+                with self.assertRaises(RuntimeError):
+                    reader(TIME, AREA)
+            self.assertEqual(r.call_count, 1)
+
 
 class TestToErfPoints(unittest.TestCase):
     lats = np.array([0.0, 1.0, 2.0])
