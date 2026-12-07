@@ -46,6 +46,8 @@ def read_case_file(filename):
     if area[0] <= area[2]:
         raise ValueError(f"{filename}: area's lat_max (1st) must be greater than its lat_min (3rd)")
     if area[3] <= area[1]:
-        raise ValueError(f"{filename}: area's lon_max (4th) must be greater than its lon_min (2nd)")
+        raise ValueError(f"{filename}: area's lon_max (4th) must be greater than its lon_min (2nd); "
+                         "for an area across 180 degrees, give lon_max past 180 (170,200 for "
+                         "170 E to 160 W)")
     case["area"] = area
     return case

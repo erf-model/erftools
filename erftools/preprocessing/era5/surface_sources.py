@@ -48,10 +48,12 @@ FILL_ABOVE = 1.0e19   # ERA5's fill value is 9.999e20 in both sources
 
 def surface_fields(time, lats, lons, fields):
     """The source-independent form: lats and lons are made ascending (longitudes in
-    [-180, 180)) and each field, (lat, lon) or (level, lat, lon), reordered to match and
-    masked where it has no value (masked, NaN or fill)."""
+    [-180, 180), or continuous past 180 for an area that crosses it) and each field, (lat, lon)
+    or (level, lat, lon), reordered to match and masked where it has no value (masked, NaN or
+    fill)."""
+    from erftools.utils.latlon import continuous_lons
     lats = np.asarray(lats, dtype=np.float64)
-    lons = (np.asarray(lons, dtype=np.float64) + 180.0) % 360.0 - 180.0
+    lons = continuous_lons(lons)
     jo, io = np.argsort(lats), np.argsort(lons)
     out = {"time": time, "lats": lats[jo], "lons": lons[io]}
     for name, f in fields.items():
