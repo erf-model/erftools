@@ -41,6 +41,21 @@ def case_time(user_inputs):
                     int(user_inputs["time"].split(":")[0]))
 
 
+# How long the CDS client keeps trying when CDS can't be reached: cdsapi's defaults (500 tries,
+# up to 120 s apart) make an outage, a DNS failure or a wrong URL look like a hang for hours.
+# Waiting in CDS's queue doesn't count as tries; sleep_max also caps the time between checks
+# of a queued request.
+CDS_RETRY_MAX = 10
+CDS_SLEEP_MAX = 60
+
+
+def cds_client():
+    """A CDS client that gives up after CDS_RETRY_MAX tries, CDS_SLEEP_MAX seconds apart
+    (about 10 minutes), when CDS can't be reached."""
+    import cdsapi
+    return cdsapi.Client(retry_max=CDS_RETRY_MAX, sleep_max=CDS_SLEEP_MAX)
+
+
 def download_one_timestep(cds_client, dataset, request, output_filename, idx):
     if os.path.exists(output_filename):
         print(f"[{idx}] Skipping existing: {output_filename}")
@@ -49,7 +64,16 @@ def download_one_timestep(cds_client, dataset, request, output_filename, idx):
     # Downloaded under a temporary name, so an interrupted download isn't taken for a
     # complete one next time
     print(f"[{idx}] Downloading {output_filename} ...")
-    cds_client.retrieve(dataset, request, output_filename + ".part")
+    try:
+        cds_client.retrieve(dataset, request, output_filename + ".part")
+    except Exception as e:
+        if os.path.exists(output_filename + ".part"):
+            os.remove(output_filename + ".part")
+        raise RuntimeError(
+            f"the CDS download of {output_filename} failed: {e}.  Check that CDS is up "
+            "(https://cds.climate.copernicus.eu) and the key in ~/.cdsapirc; dates more than a "
+            "few months old can come from NSF NCAR's copy instead, with no account "
+            "(era5_to_erf --source ncar)") from e
     os.replace(output_filename + ".part", output_filename)
     print(f"[{idx}] Done: {output_filename}")
 
@@ -88,8 +112,7 @@ def Download_ERA5_ForecastData(inputs_file, forecast_time, interval):
     rank = comm.Get_rank()
     size = comm.Get_size()
 
-    import cdsapi
-    cds_client = cdsapi.Client()
+    client = cds_client()
     filenames = []
 
     max_download_ranks = 4   # only allow 4 ranks to download
@@ -118,7 +141,7 @@ def Download_ERA5_ForecastData(inputs_file, forecast_time, interval):
             }
         fname = era5_grib_name("3d", dt)
         filenames.append(fname)
-        download_one_timestep(cds_client, dataset, request, fname, idx)
+        download_one_timestep(client, dataset, request, fname, idx)
 
     return filenames, area
 
@@ -170,8 +193,7 @@ def Download_ERA5_Data(inputs):
 
     # Download data, unless it's already here
     filename = era5_grib_name("3d", case_time(user_inputs))
-    import cdsapi
-    download_one_timestep(cdsapi.Client(), dataset, request, filename, 0)
+    download_one_timestep(cds_client(), dataset, request, filename, 0)
     return filename, area
 
 
