@@ -7,6 +7,10 @@ pygrib) and ``"ncar"`` (NSF NCAR's copy, ds633.0, subset and saved as era5_3d_<t
 Either way the fields come back as a dict: the time, ascending latitudes and longitudes (as in
 surface_fields), the pressure levels [hPa], ascending (top down), and each field as a
 (level, lat, lon) masked array.
+
+The sources' precisions differ: CDS's GRIB is packed (integers scaled to each field's range),
+NCAR's netCDF is single precision.  The same hour from the two agrees to about 1e-6 relative;
+some fields are identical, the rest differ in the last bits (notebooks/era5/README.md).
 """
 from datetime import datetime
 

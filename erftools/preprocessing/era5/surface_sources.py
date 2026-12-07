@@ -13,6 +13,10 @@ Two sources give the same ERA5 fields:
 Either way the fields come back as a dict (see surface_fields): the time, ascending latitudes
 and longitudes (degrees, longitudes in [-180, 180)), and each field as a (lat, lon) masked
 array, masked where ERA5 has no value (SST over land).
+
+The sources' precisions differ: CDS's GRIB is packed (integers scaled to each field's range),
+NCAR's netCDF is single precision.  The same hour from the two agrees to about 1e-6 relative;
+some fields are identical, the rest differ in the last bits (notebooks/era5/README.md).
 """
 import os
 import time as time_mod

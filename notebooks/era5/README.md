@@ -13,8 +13,8 @@ with erftools (`pip install erftools`; add `[grib]` for CDS and `[performance]` 
      `~/.cdsapirc` file.
 
    By default (`--source auto`) era5_to_erf uses CDS when `~/.cdsapirc` exists and NCAR
-   otherwise.  The two give the same ERF files, to the last bits of the data (GRIB from CDS is
-   packed, NCAR's netCDF is single precision).
+   otherwise.  The two give the same ERF files to about one part in a million; see
+   [Precision](#precision-of-the-two-sources) below.
 
 2. Give the year, month, day, time and the geographical area to download in a case file.
 For example, for August 26, 2020 at 00:00 (24 hour format):
@@ -53,3 +53,29 @@ The domain extents for the ERF run are in `Output/domain_extents.txt`.
 
 Example case files for several hurricanes are in this directory (`input_for_*`).
 `WriteICFromERA5Data.py`, which this used to be, still runs with its old arguments.
+
+### Precision of the two sources
+
+The two sources hold the same ERA5 values, stored at different precisions, so their numbers
+agree only to the last bits:
+
+- **CDS** sends GRIB, where each field is packed as integers (typically 16 bits) scaled to that
+  field's range.  The step between representable values depends on the range, so the
+  precision varies by field.  erftools decodes the values to double precision.
+- **NCAR** stores ERA5 as single-precision (32-bit) floating point in netCDF, about 7
+  significant digits.  erftools keeps that precision: the saved `era5_3d_*.nc` files are
+  single precision, and `era5_surf_*.nc`, though saved in double precision, holds NCAR's
+  single-precision values exactly.
+
+Compared for one hour and area (2021-07-20 00 UTC, 35–39N, 124–120W):
+- **identical:** the winds, vertical velocity, vorticity, cloud and rain water, SST, the
+  surface fluxes and the land-sea mask;
+- **within 9e-7 relative:** geopotential, temperature, specific and relative humidity,
+  friction velocity and surface pressure (0.02 Pa).
+
+The ERF files written from the two agree to within about 1e-6 relative.  ERF's custom binary
+input files are themselves single precision, so the two sources are equally accurate for ERF.
+Runs from different sources can still differ in their last digits, so compare a run only
+with another from the same source when you need exact agreement.
+`tests/preprocessing/test_era5_surface.py` and `test_era5_pressure.py` check this agreement;
+run them with `ERFTOOLS_NETWORK_TESTS=1` and a CDS key.
