@@ -43,15 +43,17 @@ def case_time(user_inputs):
 
 # How long the CDS client keeps trying when CDS can't be reached: cdsapi's defaults (500 tries,
 # up to 120 s apart) make an outage, a DNS failure or a wrong URL look like a hang for hours.
-# Waiting in CDS's queue doesn't count as tries; sleep_max also caps the time between checks
-# of a queued request.
-CDS_RETRY_MAX = 10
+# The bound is per request, and a download starts with two (a check of CDS's messages, then the
+# request itself), so CDS that can't be reached at all is given up on after about 2 x 5 tries,
+# 60 s apart: some 9 minutes.  Waiting in CDS's queue doesn't count as tries; sleep_max also
+# caps the time between checks of a queued request.
+CDS_RETRY_MAX = 5
 CDS_SLEEP_MAX = 60
 
 
 def cds_client():
-    """A CDS client that gives up after CDS_RETRY_MAX tries, CDS_SLEEP_MAX seconds apart
-    (about 10 minutes), when CDS can't be reached."""
+    """A CDS client that gives up after CDS_RETRY_MAX tries of a request, CDS_SLEEP_MAX seconds
+    apart, when CDS can't be reached (about 9 minutes when it can't be reached at all)."""
     import cdsapi
     return cdsapi.Client(retry_max=CDS_RETRY_MAX, sleep_max=CDS_SLEEP_MAX)
 

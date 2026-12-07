@@ -323,7 +323,8 @@ class TestERA5Download(InTempDir):
         with mock.patch("cdsapi.Client") as client:
             d3.cds_client()
         client.assert_called_once_with(retry_max=d3.CDS_RETRY_MAX, sleep_max=d3.CDS_SLEEP_MAX)
-        self.assertLessEqual(d3.CDS_RETRY_MAX * d3.CDS_SLEEP_MAX, 15 * 60)
+        # a download makes two requests before any data come, each with its own tries
+        self.assertLessEqual(2 * d3.CDS_RETRY_MAX * d3.CDS_SLEEP_MAX, 10 * 60)
 
     def test_failure_names_cds_and_leaves_no_file(self):
         from erftools.preprocessing.era5 import Download_ERA5Data as d3
