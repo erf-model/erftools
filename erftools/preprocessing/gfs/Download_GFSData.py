@@ -59,15 +59,32 @@ def _download(url, filename):
     print("Download complete:", filename)
 
 
-def generate_urls_for_24_hours(data):
-    """The URLs and file names of the forecasts every 3 hours, from 0 to 120 hours."""
+# The forecast series: every FORECAST_STEP hours, to at most MAX_FORECAST_HOURS
+FORECAST_STEP = 3
+MAX_FORECAST_HOURS = 120
+
+
+def check_forecast_hours(forecast_hours):
+    """forecast_hours as an int, or ValueError unless it is a multiple of FORECAST_STEP from
+    FORECAST_STEP to MAX_FORECAST_HOURS."""
+    h = int(forecast_hours)
+    if h != forecast_hours or h % FORECAST_STEP or not FORECAST_STEP <= h <= MAX_FORECAST_HOURS:
+        raise ValueError(f"GFS forecast hours must be a multiple of {FORECAST_STEP} from "
+                         f"{FORECAST_STEP} to {MAX_FORECAST_HOURS}, not {forecast_hours}")
+    return h
+
+
+def generate_urls_for_24_hours(data, forecast_hours=MAX_FORECAST_HOURS):
+    """The URLs and file names of the forecasts every 3 hours, from 0 to forecast_hours
+    (120 by default)."""
+    forecast_hours = check_forecast_hours(forecast_hours)
     year, month, day, hour = _cycle(data)
     yyyymmddhh = f"{year}{month}{day}{hour}"
     yyyymmdd = f"{year}{month}{day}"
 
     urls = []
     filenames = []
-    for fhour in range(0, 123, 3):
+    for fhour in range(0, forecast_hours + 1, FORECAST_STEP):
         filename = f"gfs.0p25.{yyyymmddhh}.f{fhour:03d}.grib2"
         urls.append(f"{RDA_URL}/d084001/{year}/{yyyymmdd}/{filename}")
         filenames.append(filename)
@@ -131,11 +148,13 @@ def download_one_with_progress(url, filename, position):
     pbar.close()
 
 
-def Download_GFS_ForecastData(inputs):
+def Download_GFS_ForecastData(inputs, forecast_hours=MAX_FORECAST_HOURS):
+    """Download the forecast of the cycle in the input file, every 3 hours from 0 to
+    forecast_hours.  Returns the file names and the area."""
     data = read_user_input(inputs)
     lat_max, lon_min, lat_min, lon_max = data.get('area')
 
-    urls, filenames = generate_urls_for_24_hours(data)
+    urls, filenames = generate_urls_for_24_hours(data, forecast_hours)
 
     with ThreadPoolExecutor(max_workers=4) as executor:
         for i, (url, fname) in enumerate(zip(urls, filenames)):

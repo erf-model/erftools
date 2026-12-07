@@ -20,7 +20,9 @@ The area is latitude maximum, longitude minimum, latitude minimum, longitude max
 gfs_to_erf <case_file>
 ```
 This uses the GFS analysis (the forecast's hour 0); `--product final` uses the final
-analysis instead, and `--forecast` the forecast every 3 hours to 120 hours.  Files already
+analysis instead, and `--forecast` the forecast every 3 hours to 120 hours (41 files of about
+300 MB each).  `--forecast-hours H` stops the forecast at H hours, a multiple of 3: for
+example `gfs_to_erf <case_file> --forecast-hours 24` downloads 9 files.  Files already
 downloaded are not downloaded again.  `gfs_to_erf --help` lists the options.
 
 3. The initial condition file is written into `Output/GFSData_3D`

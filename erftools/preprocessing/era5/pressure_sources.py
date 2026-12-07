@@ -17,7 +17,7 @@ from datetime import datetime
 import numpy as np
 
 from erftools.preprocessing.era5.surface_sources import (
-    _area_indices, _times, ncar_open, read_fields, save_fields, surface_fields, NCAR_URLS)
+    _area_indices, _times, ncar_read, read_fields, save_fields, surface_fields, NCAR_URLS)
 
 # The fields the ERF initial-state writer uses, by GRIB short name (the same in CDS's GRIB and,
 # upper-cased, in NCAR's netCDF), with NCAR's parameter code and grid (u and v are on their own)
@@ -79,15 +79,18 @@ def read_pressure_ncar(time, area, base_urls=NCAR_URLS):
     lon_min, lat_min, lon_max], read from NCAR's copy of ERA5."""
     fields, levels, lats, lons = {}, None, None, None
     for name in PRESSURE_FIELDS:
-        with ncar_open(ncar_pressure_file(name, time), time, base_urls) as ds:
+        def read(ds):
             jsl, isl = _area_indices(ds["latitude"][:], ds["longitude"][:], area)
             n = _times("time", ds).index(time)
             var = ds[name.upper()]
-            fields[name] = np.ma.concatenate([var[n, :, jsl, s] for s in isl], axis=2)
-            if lats is None:
-                levels = ds["level"][:]
-                lats = ds["latitude"][jsl]
-                lons = np.concatenate([ds["longitude"][s] for s in isl])
+            return (np.ma.concatenate([var[n, :, jsl, s] for s in isl], axis=2),
+                    ds["level"][:], ds["latitude"][jsl],
+                    np.concatenate([ds["longitude"][s] for s in isl]))
+
+        fields[name], lv, la, lo = ncar_read(ncar_pressure_file(name, time), time, read,
+                                             base_urls)
+        if lats is None:
+            levels, lats, lons = lv, la, lo
     return pressure_fields(time, levels, lats, lons, fields)
 
 

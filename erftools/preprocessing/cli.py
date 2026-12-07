@@ -39,11 +39,14 @@ def gfs_parser():
         prog="gfs_to_erf",
         description="Download GFS data for a case (NCAR's archive) and write ERF's initial-"
                     "state file (custom binary) and VTK files under ./Output.",
-        epilog="example:  gfs_to_erf input_for_Laura")
+        epilog="example:  gfs_to_erf input_for_Laura --forecast-hours 24")
     p.add_argument("case_file", help=CASE_FILE_HELP)
     p.add_argument("--forecast", action="store_true",
                    help="the forecast from the case's time, every 3 hours to 120 hours, "
                         "instead of the analysis alone")
+    p.add_argument("--forecast-hours", type=int, metavar="H",
+                   help="the forecast every 3 hours to H hours only (a multiple of 3, at most "
+                        "120; implies --forecast)")
     p.add_argument("--product", choices=["forecast", "final"], default="forecast",
                    help="the analysis to use: the forecast's hour 0 (default) or the final "
                         "analysis (not with --forecast)")
@@ -79,10 +82,18 @@ def era5_main(argv=None):
 def gfs_main(argv=None):
     p = gfs_parser()
     args = p.parse_args(argv)
-    if args.forecast and args.product != "forecast":
-        p.error("--forecast uses the 'forecast' product only")
+    forecast = args.forecast or args.forecast_hours is not None
+    if forecast and args.product != "forecast":
+        p.error("--forecast and --forecast-hours use the 'forecast' product only")
+    if args.forecast_hours is not None:
+        from erftools.preprocessing.gfs.Download_GFSData import check_forecast_hours
+        try:
+            check_forecast_hours(args.forecast_hours)
+        except ValueError as e:
+            p.error(str(e))
     _check_case_file("gfs_to_erf", args.case_file)
     from erftools.preprocessing.workflows import run_gfs
     start = time.time()
-    run_gfs(args.case_file, args.forecast, args.product, write_map=not args.no_map)
+    run_gfs(args.case_file, forecast, args.product, write_map=not args.no_map,
+            forecast_hours=args.forecast_hours)
     print(f"gfs_to_erf: done in {time.time() - start:.1f} s")
