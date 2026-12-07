@@ -162,6 +162,12 @@ hrrr_diagnostics case_file --3d --vtk
 ```
 See [erftools/hrrr_diagnostics/README.md](erftools/hrrr_diagnostics/README.md).
 
+### Plots of ARM surface observations
+`notebooks/arm/PlotARMData.py` plots data from a surface-meteorology station of the DOE
+Atmospheric Radiation Measurement (ARM) facility: accumulated precipitation, wind speed,
+temperature and relative humidity, and a map of the station's location.  Downloading the data
+needs a free ARM account.  See [notebooks/arm/README.md](notebooks/arm/README.md).
+
 ### Postprocessing Data Logs
 Data logs are output with the `erf.data_log` param and can include time
 histories of surface conditions and planar averaged profiles (e.g., for
