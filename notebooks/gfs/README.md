@@ -13,7 +13,9 @@ day: 26
 time: 00:00
 area: 50,-130,10,-50
 ```
-The area is latitude maximum, longitude minimum, latitude minimum, longitude maximum.
+The area is latitude maximum, longitude minimum, latitude minimum, longitude maximum. For an
+area across 180 degrees, give the longitude maximum past 180: `area: -10,160,-45,200`
+is 160 E to 160 W.
 
 2. Run it in the directory where the output should go:
 ```

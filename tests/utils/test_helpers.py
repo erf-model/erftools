@@ -14,7 +14,7 @@ except ImportError:  # running from a source checkout without an install
     sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from erftools.utils.projection import create_lcc_mapping, calculate_utm_zone
-from erftools.utils.latlon import find_latlon_indices
+from erftools.utils.latlon import find_latlon_indices, continuous_lons, lons_from
 from erftools.utils.microphysics import p_sat, state_on_pressure_level
 
 
@@ -36,6 +36,21 @@ class TestLatLon(unittest.TestCase):
         lats = np.array([30.0, 31.0, 32.0, 33.0])
         self.assertEqual(find_latlon_indices(lons, lats, -98.5, 31.5), (2, 2))
         self.assertEqual(find_latlon_indices(lons, lats, -50.0, 50.0), (0, 0))  # beyond: 0
+
+
+class TestLongitudes(unittest.TestCase):
+    """erftools#98: longitudes that cross 180 degrees stay continuous."""
+
+    def test_continuous(self):
+        np.testing.assert_array_equal(continuous_lons([170, 180, -170, -160]), [170, 180, 190, 200])
+        np.testing.assert_array_equal(continuous_lons(np.arange(340, 380.1, 10)), [-20, -10, 0, 10, 20])
+        np.testing.assert_array_equal(continuous_lons([-100, -90, -80]), [-100, -90, -80])
+        np.testing.assert_array_equal(continuous_lons([140, 160, 180]), [140, 160, 180])   # ends at 180
+        np.testing.assert_array_equal(continuous_lons(np.arange(0, 360, 90)), [0, 90, -180, -90])  # global: as before
+
+    def test_lons_from(self):
+        np.testing.assert_array_equal(lons_from([-170, 175, -180, 170], 170), [190, 175, 180, 170])
+        np.testing.assert_array_equal(lons_from([-100, -80], -110), [-100, -80])
 
 
 class TestMicrophysics(unittest.TestCase):

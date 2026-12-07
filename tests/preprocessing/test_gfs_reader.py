@@ -111,6 +111,15 @@ class TestReadGfs(unittest.TestCase):
         self.assertAlmostEqual(float(s["u"][-1, 0, -1]), 10.0 + 0.005, places=6)
 
 
+class TestAcross180(unittest.TestCase):
+    def test_area_across_180(self):
+        """erftools#98: the longitudes run on past 180, in the data's order."""
+        s = read([-10.0, 170.0, -20.0, 190.0])
+        np.testing.assert_array_equal(s["lons"], np.arange(170.0, 190.01, 1.0))
+        # each value is the one GFS has at that longitude (GFS's own 190 is 190 - 360 + 360)
+        np.testing.assert_allclose(s["u"][-1, 0, :], 10.0 + 1e-3 * (np.arange(170.0, 190.01) % 360))
+
+
 class TestOutputFolder(unittest.TestCase):
     def test_files_go_to_gfsdata_3d(self):
         """The initial-state file goes where ERF's docs say: Output/GFSData_3D, named with

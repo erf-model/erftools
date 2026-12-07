@@ -64,6 +64,8 @@ def to_erf_points(field, lats, lons, lat_pts, lon_pts):
     from sea points only.  A point with none of the four (inland) takes the nearest ERA5 point
     with a value; with no value anywhere, the result stays masked."""
     from scipy.spatial import cKDTree
+    from erftools.utils.latlon import lons_from
+    lon_pts = lons_from(lon_pts, lons[0])   # the data's convention, continuous past 180
     # the first latitude and longitude greater than the point's (find_latlon_indices)
     j = np.searchsorted(lats, lat_pts, side="right")
     i = np.searchsorted(lons, lon_pts, side="right")

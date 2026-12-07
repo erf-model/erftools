@@ -5,7 +5,8 @@ The readers put their data into one form, a dict:
 
 - "time": the datetime the data are for
 - "levels": the pressure levels [hPa], ascending (top down)
-- "lats", "lons": ascending latitudes and longitudes [degrees], longitudes in [-180, 180)
+- "lats", "lons": ascending latitudes and longitudes [degrees], longitudes in [-180, 180),
+  or continuous past 180 for an area that crosses it
 - (level, lat, lon) arrays:
   - "height": the levels' heights [m]
   - "t": temperature [K]

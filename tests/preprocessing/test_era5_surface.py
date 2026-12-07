@@ -189,6 +189,16 @@ class TestToErfPoints(unittest.TestCase):
         out = to_erf_points(f, self.lats, self.lons, np.array([0.5]), np.array([10.5]))
         self.assertEqual(float(out[0]), 300.0)
 
+    def test_across_180(self):
+        """erftools#98: data at 179..181 (continuous past 180) and an ERF point that the
+        projection gives as -179.5 take the values around 180.5."""
+        f = np.ma.asarray(np.arange(9.0).reshape(3, 3))
+        lons = np.array([179.0, 180.0, 181.0])
+        east = to_erf_points(f, self.lats, lons, np.array([0.5]), np.array([-179.5]))
+        same = to_erf_points(f, self.lats, lons, np.array([0.5]), np.array([180.5]))
+        self.assertEqual(float(east[0]), float(same[0]))
+        self.assertEqual(float(east[0]), (5 + 4 + 1 + 2) / 4.0)
+
     def test_check(self):
         lsm = np.array([[0.0, 1.0]])
         ok = {"sea_surf_temp": np.ma.array([[290.0, 0.0]], mask=[[False, True]]), "ls_mask": lsm}

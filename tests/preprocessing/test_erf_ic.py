@@ -53,6 +53,46 @@ def uniform_state(lats, lons):
             "qv": 0.01 * (p / 1000.0) ** 3 * one, "qc": 1e-5 * one, "qr": 0.0 * one}
 
 
+def write_and_read(state, area):
+    from erftools.utils.projection import create_lcc_mapping
+    cwd = os.getcwd()
+    with tempfile.TemporaryDirectory() as d:
+        os.chdir(d)
+        try:
+            write_erf_ic(state, create_lcc_mapping(area), "x", source_vtk="Output/src.vtk",
+                         output_binary="Output/ic.bin", vtk_dir="Output",
+                         extents_file="Output/extents.txt")
+            with open("Output/extents.txt") as f:
+                extents = f.read()
+            return read_ic("Output/ic.bin"), extents
+        finally:
+            os.chdir(cwd)
+
+
+class TestAcross180(unittest.TestCase):
+    """erftools#98: an area across 180 degrees gives the ERF file of the same data across 0
+    degrees, the same pattern 180 degrees away (the projection only turns with the area)."""
+
+    def test_same_as_across_0(self):
+        lats = np.arange(-40.0, -9.99, 0.5)
+        offsets = np.arange(-20.0, 20.01, 0.5)            # longitudes from the area's middle
+        out = []
+        for middle in (0.0, 180.0):
+            lons = middle + offsets                       # -20..20, or 160..200
+            state = uniform_state(lats, lons)
+            # winds and moisture that vary along the area, so a misplaced column shows
+            state["u"] = state["u"] + offsets[None, None, :] * 0.2
+            state["qv"] = state["qv"] * (1.0 + 0.01 * offsets[None, None, :])
+            area = [-10.0, middle - 20.0, -40.0, middle + 20.0]
+            out.append(write_and_read(state, area))
+        (z0, f0), e0 = out[0]
+        (z1, f1), e1 = out[1]
+        self.assertEqual(e0, e1)
+        np.testing.assert_array_equal(z0, z1)
+        for name in ("density", "uvel", "vvel", "theta", "qv"):
+            np.testing.assert_allclose(f1[name], f0[name], rtol=1e-6, atol=1e-6, err_msg=name)
+
+
 class TestWriteErfIc(unittest.TestCase):
     def test_level_pressure(self):
         from erftools.utils.projection import create_lcc_mapping
