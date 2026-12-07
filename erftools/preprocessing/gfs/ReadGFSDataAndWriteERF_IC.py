@@ -9,6 +9,10 @@ from erftools.preprocessing.era5.surface_sources import _area_indices
 from erftools.preprocessing.erf_ic import write_erf_ic
 from erftools.utils.microphysics import state_on_pressure_level
 
+# Where the initial-state and lateral-forcing files go, one per time: the folder ERF's
+# erf.custom_binary.boundary_data_dir names, as Output/ERA5Data_3D for ERA5
+OUTPUT_DIR = "./Output/GFSData_3D"
+
 # GFS's fields on pressure levels, by GRIB short name, and the names erf_ic uses for them.
 # The first five are on the same levels (1 to 1000 hPa; t and gh have two more, 15 and 40 hPa,
 # which are left out); the rest are only on the lower levels and are taken as zero above them.
@@ -62,8 +66,9 @@ def read_gfs_grib(file_path, area):
 
 
 def ReadGFS_3DData(file_path, area, lambert_conformal):
-    """Write ERF's initial-state file (Output/ERF_IC_<time>_<forecast hour>.bin) and VTK files
-    from the GFS file file_path, for area = [lat_max, lon_min, lat_min, lon_max]."""
+    """Write ERF's initial-state file (Output/GFSData_3D/ERF_IC_<time>_<forecast hour>.bin)
+    and VTK files from the GFS file file_path, for area = [lat_max, lon_min, lat_min,
+    lon_max]."""
     state = read_gfs_grib(file_path, area)
     fh = state["forecast_hour"]
     date_time_str = f"{state['time']:%Y_%m_%d_%H_%M}_{fh:03d}"
@@ -72,6 +77,6 @@ def ReadGFS_3DData(file_path, area, lambert_conformal):
           f"{state['levels'].size} levels")
     write_erf_ic(state, lambert_conformal, date_time_str,
                  source_vtk=f"./Output/GFS_{date_time_str}.vtk",
-                 output_binary=f"./Output/ERF_IC_{date_time_str}.bin",
+                 output_binary=f"{OUTPUT_DIR}/ERF_IC_{date_time_str}.bin",
                  vtk_dir="./Output/",
                  extents_file="Output/domain_extents.txt")

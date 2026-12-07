@@ -23,9 +23,17 @@ This uses the GFS analysis (the forecast's hour 0); `--product final` uses the f
 analysis instead, and `--forecast` the forecast every 3 hours to 120 hours.  Files already
 downloaded are not downloaded again.  `gfs_to_erf --help` lists the options.
 
-3. The initial condition file (`Output/ERF_IC_*.bin`) and VTK files to look at the data (in
-VisIt or ParaView) are written into `Output`; `USMap_LambertProj.vtk` is the US state borders
-on the same projection.  The domain extents for the ERF run are in `Output/domain_extents.txt`.
+3. The initial condition file is written into `Output/GFSData_3D`
+(`ERF_IC_<YYYY_MM_DD_HH_MM>_<forecast hour>.bin`); with `--forecast`, that folder holds the
+whole series, one file every 3 hours, for the lateral forcing.  Copy `Output/GFSData_3D` into
+the ERF run directory and set `erf.custom_binary.boundary_data_dir = GFSData_3D` and
+`erf.custom_binary.data_interval_in_hrs = 3`; the first file is the initial condition file.
+VTK files to look at the data (in VisIt or ParaView) are written into `Output`;
+`USMap_LambertProj.vtk` is the US state borders on the same projection.  The domain extents
+for the ERF run are in `Output/domain_extents.txt`.
+
+   The files used to be written into `Output` itself; ERF's documentation has always named
+`Output/GFSData_3D`.
 
 ## Examples
 
