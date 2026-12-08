@@ -108,6 +108,8 @@ and add your lines to it.
      in [references/erftools-commands.md](references/erftools-commands.md)). erftools does not
      fetch ERA5 for WPS; WPS reads ERA5 as GRIB from the CDS.
    - Route 4: erftools' `NativeHRRR` class (`notebooks/generate_inputs_from_hrrr.ipynb`).
+     `NativeHRRR(start_date, subset=True)` downloads only the records it reads (about 430 of
+     the 650 MB of a 2021 analysis file); without it, the whole file is downloaded as before.
 
    Run each command in an empty directory made for the case. A download that stops can be
    resumed by running the same command again: finished files are kept. If it fails the same

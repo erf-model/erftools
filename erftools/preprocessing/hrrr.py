@@ -54,6 +54,32 @@ surfgribvars = [
     'TMP',
     'PRES'
 ]
+# land-surface snow and canopy water, kept when the file has them:
+# (cfgrib short name, GRIB2 variable name, name here, scale)
+snowgribvars = [
+    ('sdwe',  'WEASD', 'SNOW',   1.0),  # [kg/m2]
+    ('sde',   'SNOD',  'SNOWH',  1.0),  # [m]
+    ('snowc', 'SNOWC', 'SNOWC',  0.01), # [%] -> fraction
+    ('cnwat', 'CNWAT', 'CANWAT', 1.0),  # [kg/m2]
+]
+
+
+def native_search(varlist=gribvars):
+    """The Herbie search for exactly the records NativeHRRR reads from a wrfnat file: each
+    variable in varlist on every hybrid level, and the surface fields (surfgribvars, plus snow
+    and canopy water when the file has them)."""
+    surface = surfgribvars + [grib for _, grib, _, _ in snowgribvars]
+    return (r':(?:' + '|'.join(varlist) + r'):\d+ hybrid level:'
+            + r'|:(?:' + '|'.join(surface) + r'):surface:')
+
+
+def missing_records(inventory, varlist=gribvars):
+    """The records NativeHRRR needs that an inventory (Herbie.inventory) lacks, as
+    'VAR:hybrid' or 'VAR:surface'. Snow and canopy water are optional, as for the whole file."""
+    have = set(zip(inventory['variable'],
+                   ['hybrid' if lev.endswith('hybrid level') else lev for lev in inventory['level']]))
+    return ([f'{v}:hybrid' for v in varlist if (v, 'hybrid') not in have]
+            + [f'{v}:surface' for v in surfgribvars if (v, 'surface') not in have])
 
 
 def get_hrrr_grid():
@@ -81,17 +107,27 @@ class NativeHRRR(object):
     consistent with WRF
     """
 
-    def __init__(self,datetime,varlist=gribvars,verbose=False,save_dir=None):
+    def __init__(self,datetime,varlist=gribvars,verbose=False,save_dir=None,subset=False):
         """Download data from native levels, see
         https://www.nco.ncep.noaa.gov/pmb/products/hrrr/
         for data inventory
+
+        subset=True downloads only the records read here (native_search), by byte range
+        through the file's index, instead of the whole file (about 650 MB); a record it needs
+        that the index lacks is refused before anything is downloaded.
         """
         self.datetime = datetime
         self.verbose = verbose
         # optional explicit download directory; None keeps Herbie's default
         herbie_kw = {} if save_dir is None else {'save_dir': save_dir}
         self.H = Herbie(datetime, model='hrrr', product='nat', **herbie_kw)
-        self.H.download(verbose=True)
+        self.search = None
+        if subset:
+            self.search = native_search(varlist)
+            missing = missing_records(self.H.inventory(self.search), varlist)
+            if missing:
+                raise KeyError(f'the HRRR index has no {", ".join(missing)}; nothing was downloaded')
+        self.H.download(self.search, verbose=True)
         self._combine_data(varlist)
         self._setup_hrrr_grid()
 
@@ -112,7 +148,7 @@ class NativeHRRR(object):
         #    dslist.append(self.H.xarray(f':{varn}:\d+ hybrid'))
         #print('')
         #ds = xr.merge(dslist)
-        gribpath = self.H.get_localFilePath()
+        gribpath = self.H.get_localFilePath(self.search)
         ds = xr.open_dataset(gribpath,engine='cfgrib',
                              filter_by_keys={'typeOfLevel':'hybrid'})
         ds = ds.rename_vars({
@@ -137,10 +173,8 @@ class NativeHRRR(object):
         ds['HGT']      = surf['orog']
         ds['PSFC']     = surf['sp']
         # land-surface snow and canopy water, kept when the file has them (to_wrfinput does
-        # not write them; see hrrr_land.snow_from_hrrr): WEASD [kg/m2], SNOD [m],
-        # SNOWC [%] -> fraction, CNWAT [kg/m2]
-        for short, name, scale in (('sdwe', 'SNOW', 1.0), ('sde', 'SNOWH', 1.0),
-                                   ('snowc', 'SNOWC', 0.01), ('cnwat', 'CANWAT', 1.0)):
+        # not write them; see hrrr_land.snow_from_hrrr)
+        for short, _, name, scale in snowgribvars:
             if short in surf:
                 ds[name] = surf[short] * scale
 
