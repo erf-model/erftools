@@ -125,8 +125,9 @@ class TestNamesExist(unittest.TestCase):
 
     def test_erftools_names(self):
         hrrr = (ROOT / "erftools" / "preprocessing" / "hrrr.py").read_text()   # needs herbie to import
-        for name in ("class NativeHRRR", "def to_wrfinput", "def to_wrfbdy"):
+        for name in ("class NativeHRRR", "def to_wrfinput", "def to_wrfbdy", "subset=False", "def native_search"):
             self.assertIn(name, hrrr)
+        self.assertIn("NativeHRRR(start_date, subset=True)", (SKILL / "SKILL.md").read_text())
         for f in ("notebooks/generate_inputs_from_hrrr.ipynb", "notebooks/era5/input_for_Laura",
                   "notebooks/gfs/input_for_Laura", "LICENSE.md", "copyright.txt"):
             self.assertTrue((ROOT / f).exists(), f)
