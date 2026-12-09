@@ -28,13 +28,16 @@ HEADER = ['# ERF station time series', '# format: erf-station-v1 0123abcd', '# s
 TWO_D = {'precip_total_accum', 'precip_rain_accum', 'temperature_2m'}             # ERF's 2-D diagnostics: no height in the header
 
 
-def station_file(path, fields, n=13, step_s=300, missing=()):
+LOW = ' -- below the first cell center, so sampled there, at height=50 m when this file was started'
+
+
+def station_file(path, fields, n=13, step_s=300, missing=(), low=()):
     """fields: {name: values (length n) or a function of the row index}; 3-D fields at 10 m above local terrain."""
     names = list(fields)
     lines = list(HEADER)
     for c, name in enumerate(names, 3):
         unit = {'temp': 'K', 'temperature_2m': 'K', 'precip_accum': 'mm', 'rain_accum': 'mm', 'precip_total_accum': 'kg/m^2'}.get(name, 'm/s')
-        where = 'at x=100 y=200' + ('' if name in TWO_D else ', height=10 m above local terrain')
+        where = 'at x=100 y=200' + ('' if name in TWO_D else ', height=10 m above local terrain' + (LOW if name in low else ''))
         lines.append(f'# column {c}: {name} [{unit}] {where}'
                      + ('  [NOT AVAILABLE in this run: constant -999]' if name in missing else ''))
     lines.append('#')
@@ -153,6 +156,17 @@ class TestTemperature(Base):
         rec = pl.station_series(self.station({'temp': lambda i: 275.0, 'temperature_2m': lambda i: -999.0}), [self.met], 'temperature',
                                 outdir=self.d)
         self.assertEqual(rec['model_field'], 'temp')
+
+    def test_a_height_below_the_first_cell_centre_is_said_in_the_caveats_and_sidecar(self):
+        # as ERF 837f10c0 writes it when height_agl is below the lowest cell centre (seen in a real run with 100 m cells)
+        rec = pl.station_series(self.station({'temp': lambda i: 275.0}, low=('temp',)), [self.met], 'temperature', outdir=self.d)
+        self.assertIn('requested 10 m is below the first cell centre: ERF sampled at 50 m', rec['caveats'][0])
+        self.assertEqual((rec['heights']['model_m'], rec['heights']['model_sampled_m']), (10, 50.0))
+
+    def test_a_height_at_or_above_the_first_cell_centre_has_no_such_caveat(self):
+        rec = pl.station_series(self.station({'temp': lambda i: 275.0}), [self.met], 'temperature', outdir=self.d)
+        self.assertFalse(any('first cell centre' in c for c in rec['caveats']))
+        self.assertEqual(rec['heights']['model_sampled_m'], 10)
 
     def test_arm_missing_values_are_not_paired(self):
         met_file(self.met, [1.0] * 61, [4.0] * 61, drop=range(0, 3))       # the first model time has no ARM within 150 s
