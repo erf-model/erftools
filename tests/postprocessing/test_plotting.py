@@ -355,5 +355,80 @@ class TestSlices(unittest.TestCase):
                 pl.slices(p, 'theta', outdir=d, k=9)
 
 
+class TestReview(Base):
+    """Cases from the review of the first draft."""
+
+    def test_an_all_missing_field_falls_back_to_the_next_one(self):
+        rec = pl.station_series(self.station({'wind_speed': lambda i: -999.0, 'u_east': lambda i: 3.0, 'v_north': lambda i: 4.0}),
+                                [self.met], 'wind_speed_10m', outdir=self.d)
+        self.assertEqual(rec['model_field'], 'u_east+v_north')
+
+    def test_missing_gauge_intervals_are_counted_and_said(self):
+        per_minute = [0.1] * 60
+        per_minute[20:23] = [-9999.0] * 3                                  # three minutes with no value, inside the paired span
+        pluvio = str(pluvio_file(self.d / 'gucwbpluvio2M1.a1.20211224.000000.nc', per_minute))
+        rec = pl.station_series(self.station({'precip_accum': lambda i: 0.6 * i}), [pluvio], 'precipitation', outdir=self.d)
+        self.assertEqual(rec['stats']['observed_missing_intervals'], 3)
+        self.assertTrue(any('3 of the gauge' in c and 'counted as no precipitation' in c for c in rec['caveats']), rec['caveats'])
+        full = pl.station_series(self.station({'precip_accum': lambda i: 0.6 * i}),
+                                 [str(pluvio_file(self.d / 'full.nc', [0.1] * 60))], 'precipitation', outdir=self.d)
+        self.assertEqual(full['stats']['observed_missing_intervals'], 0)
+        self.assertFalse(any('counted as no precipitation' in c for c in full['caveats']))
+
+    def test_one_skipped_model_time_breaks_the_line(self):
+        model_t = np.arange(6) * 300.0
+        self.assertEqual(pl.line_breaks(np.array([0, 300, 900, 1200, 1500.0]), model_t).tolist(), [False, False, True, False, False])
+        self.assertFalse(pl.line_breaks(model_t, model_t).any())
+
+    def test_the_legend_gives_the_height_erf_sampled(self):
+        rec = pl.station_series(self.station({'temp': lambda i: 275.0}, low=('temp',)), [self.met], 'temperature', outdir=self.d)
+        self.assertIn('50 m', rec['legend']['model'])
+        self.assertIn('requested 10 m', rec['legend']['model'])
+        plain = pl.station_series(self.station({'temp': lambda i: 275.0}), [self.met], 'temperature', outdir=self.d)
+        self.assertEqual(plain['legend']['model'], 'ERF temp (10 m)')
+
+    def test_a_taylor_point_without_matched_times_is_refused(self):
+        st = self.station({'temp': lambda i: 275.0 + i})
+        met_file(self.met, [1.0] * 61, [4.0] * 61, drop=range(61))
+        with self.assertRaises(ValueError) as e:
+            pl.taylor([(st, [self.met], 'temperature')], outdir=self.d)
+        self.assertIn('no model time', str(e.exception))
+
+    def test_inputs_with_the_same_name_are_all_kept(self):
+        (self.d / 'a').mkdir()
+        (self.d / 'b').mkdir()
+        met_file(self.met, [1.0 + 0.05 * (i // 5) for i in range(61)], [4.0] * 61)
+        a = str(station_file(self.d / 'a' / 'Station_M1.txt', {'temp': lambda i: 275.0 + 0.1 * i}))
+        b = str(station_file(self.d / 'b' / 'Station_M1.txt', {'temp': lambda i: 275.0 + 0.2 * i}))
+        rec = pl.taylor([(a, [self.met], 'temperature'), (b, [self.met], 'temperature')], outdir=self.d)
+        names = [i['name'] for i in rec['inputs']]
+        self.assertEqual(names.count('Station_M1.txt'), 2)
+        self.assertEqual(names.count('gucmetM1.b1.20211224.000000.cdf'), 1)
+
+    def test_a_negative_correlation_opens_the_angle_to_180_degrees(self):
+        met_file(self.met, [1.0 + 0.05 * (i // 5) for i in range(61)], [4.0] * 61)
+        st = self.station({'temp': lambda i: 280.0 - 0.1 * i})
+        rec = pl.taylor([(st, [self.met], 'temperature')], outdir=self.d)
+        self.assertLess(rec['points'][0]['correlation'], 0)
+        self.assertEqual(rec['angle_range_deg'], [0, 180])
+        up = pl.taylor([(self.station({'temp': lambda i: 280.0 + 0.1 * i}), [self.met], 'temperature')], outdir=self.d)
+        self.assertEqual(up['angle_range_deg'], [0, 90])
+
+
+@unittest.skipUnless(_have('yt', 'xarray'), 'the slices read plotfiles through yt')
+class TestSlicesReview(unittest.TestCase):
+    def test_a_refined_plotfile_is_refused_with_a_reason(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = write_plotfile(Path(d) / 'plt', field())
+            head = (p / 'Header').read_text().splitlines()
+            finest = 2 + 3 + 2                                               # version, ncomp, 3 names, dim, time, then finest level
+            self.assertEqual(head[finest], '0')
+            head[finest] = '1'
+            (p / 'Header').write_text('\n'.join(head) + '\n')
+            with self.assertRaises(ValueError) as e:
+                pl.slices(p, 'theta', outdir=d)
+            self.assertIn('refined', str(e.exception))
+
+
 if __name__ == '__main__':
     unittest.main()
