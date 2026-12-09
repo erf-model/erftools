@@ -37,6 +37,13 @@ class TestReadme(unittest.TestCase):
         present = {p.name for p in TOPIC.iterdir() if p.is_file() and p.name != 'README.md'}
         self.assertEqual(sorted(present - listed()), [])
 
+    def test_the_inputs_lines_quote_every_value_with_a_space(self):
+        # ERF's inputs reader splits a value at spaces: start_datetime = 2021-12-24 00:00:00 reads as the date alone and ERF stops.
+        for line in (TOPIC / 'inputs_station_M1').read_text().splitlines():
+            key, _, value = line.split('#', 1)[0].partition('=')
+            if key.strip() == 'start_datetime':
+                self.assertRegex(value.strip(), r'^"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"$')
+
     def test_the_sample_is_said_to_be_made_up(self):
         self.assertIn('**made up**', README)
         self.assertIn('not ARM data', README)
