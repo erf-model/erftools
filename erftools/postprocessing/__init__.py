@@ -33,4 +33,6 @@ def __getattr__(name):
 
 
 def __dir__():
-    return sorted(list(globals()) + list(_NEEDS_YT))
+    # Without yt, looking up Plotfile or Column raises ImportError, which would break inspect.getmembers() and help(), so they
+    # are listed only when yt is installed.
+    return sorted(list(globals()) + (list(_NEEDS_YT) if _have_yt() else []))
