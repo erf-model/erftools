@@ -281,7 +281,10 @@ def taylor(specs, outdir='.', run_id=None):
     from erftools.observations.arm import read_arm
     rows, inputs = [], {}
     for station_file, arm_files, variable in specs:
-        _, model, obs, field = paired(read_station(station_file), *arm_series(read_arm(arm_files), VARIABLES[variable].arm), variable)
+        t, model, obs, field = paired(read_station(station_file), *arm_series(read_arm(arm_files), VARIABLES[variable].arm), variable)
+        if not len(t):
+            # empty arrays give NaN standard deviations that would slip past the zero check in taylor_stats
+            raise ValueError(f'no model time has ARM data within {PAIR_WINDOW_S} s ({Path(station_file).name}, {variable})')
         rows.append({'station': read_station(station_file)['station'], 'variable': variable, 'model_field': field, **taylor_stats(model, obs)})
         for f in [station_file, *arm_files]:
             inputs[Path(f).name] = sha256(f)
