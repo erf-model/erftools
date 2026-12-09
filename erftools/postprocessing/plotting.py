@@ -184,7 +184,8 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
     ds = read_arm(arm_files)
     if arm_var not in ds:
         raise KeyError(f'the ARM files have no {arm_var}')
-    t, model, obs, field = paired(station, *arm_series(ds, arm_var), variable, arm_var)
+    arm_t, arm_v = arm_series(ds, arm_var)
+    t, model, obs, field = paired(station, arm_t, arm_v, variable, arm_var)
     if not len(t):
         raise ValueError(f'no model time has ARM data within {PAIR_WINDOW_S} s')
     diff = model - obs
@@ -192,6 +193,11 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
              'rmse': float(np.sqrt((diff ** 2).mean())), 'model_max': float(model.max()), 'observed_max': float(obs.max())}
     if v.accumulate:
         stats.update(model_total=float(model[-1]), observed_total=float(obs[-1]))
+    missing = 0
+    if v.accumulate and ARM_KINDS.get(arm_var, v.obs_kind) == 'interval':
+        # paired() sums a missing interval as zero, so say how many the totals treat as dry
+        missing = int(((arm_t > t[0]) & (arm_t <= t[-1]) & ~np.isfinite(arm_v)).sum())
+        stats['observed_missing_intervals'] = missing
     title = (f"{station['station']} {v.label}: bias {stats['bias']:+.4g} {v.unit}, RMSE {stats['rmse']:.4g} {v.unit}, n={stats['n']}\n"
              + (f"model total {stats['model_total']:.4g} {v.unit}, observed total {stats['observed_total']:.4g} {v.unit}" if v.accumulate else
                 f"model max {stats['model_max']:.4g} {v.unit}, observed max {stats['observed_max']:.4g} {v.unit}"))
@@ -201,6 +207,9 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
         caveats.insert(0, f'height mismatch: model at {model_h} m above its terrain, ARM at {v.arm_height} m above ground')
     if field in v.caveats:
         caveats.insert(0, v.caveats[field])
+    if missing:
+        caveats.insert(0, f"{missing} of the gauge's intervals between the first and last paired times have no value; "
+                          'they are counted as no precipitation')
     low = sorted({station.get('sampled_heights', {}).get((f, model_h)) for f in field.split('+')} - {None})
     if low:
         caveats.insert(0, f'requested {model_h} m is below the first cell centre: ERF sampled at {low[0]:g} m')
