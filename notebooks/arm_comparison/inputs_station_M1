@@ -3,7 +3,7 @@
 # (the surface total, no height); temp and wind_speed are sampled at height_agl. Add them to a case's inputs file.
 # The UTC column the plots read is written when the run has a start date: start_datetime below, or a WRFInput or Metgrid start.
 
-start_datetime = 2021-12-24 00:00:00
+start_datetime = "2021-12-24 00:00:00"      # quoted: unquoted, ERF reads only the date and stops
 
 erf.station_names = M1
 erf.M1.lat        = 38.956158
