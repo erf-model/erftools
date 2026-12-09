@@ -15,11 +15,24 @@ sys.path.insert(0, ROOT)
 HIDE_YT = "import sys; sys.modules['yt'] = None\n"     # an import of yt now raises ImportError
 
 
+def _have(module):
+    try:
+        __import__(module)
+        return True
+    except ImportError:
+        return False
+
+
+# Importing the package imports matplotlib (through surface.py), which erftools installs only with its dev extra.
+NEEDS_MPL = unittest.skipUnless(_have('matplotlib'), 'needs matplotlib (erftools dev extra)')
+
+
 def run(code):
     return subprocess.run([sys.executable, '-c', HIDE_YT + textwrap.dedent(code)], cwd=ROOT, capture_output=True, text=True,
                           env={**os.environ, 'PYTHONPATH': ROOT})
 
 
+@NEEDS_MPL
 class TestWithoutYt(unittest.TestCase):
     def test_the_package_and_its_yt_free_parts_import(self):
         r = run("""
@@ -51,9 +64,15 @@ class TestWithoutYt(unittest.TestCase):
             """)
         self.assertIn('attribute error', r.stdout, r.stderr)
 
-    def test_dir_lists_the_lazy_names(self):
-        r = run("import erftools.postprocessing as pp; print(sorted(set(['Plotfile', 'Column']) & set(dir(pp))))")
-        self.assertIn("['Column', 'Plotfile']", r.stdout, r.stderr)
+    def test_dir_leaves_out_the_names_that_need_yt_so_inspection_works(self):
+        r = run("""
+            import inspect
+            import erftools.postprocessing as pp
+            inspect.getmembers(pp)
+            print(sorted({'Plotfile', 'Column'} & set(dir(pp))))
+            """)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('[]', r.stdout, r.stderr)
 
 
 def _have_yt():
@@ -64,6 +83,7 @@ def _have_yt():
         return False
 
 
+@NEEDS_MPL
 @unittest.skipUnless(_have_yt(), 'needs yt')
 class TestWithYt(unittest.TestCase):
     def test_the_lazy_names_are_the_submodules_objects(self):
@@ -71,12 +91,17 @@ class TestWithYt(unittest.TestCase):
         self.assertIs(Plotfile, pltfiles.Plotfile)
         self.assertIs(Column, column.Column)
 
+    def test_dir_lists_them(self):
+        import erftools.postprocessing as pp
+        self.assertTrue({'Plotfile', 'Column'} <= set(dir(pp)))
+
     def test_star_exports_them_as_before(self):
         names = {}
         exec('from erftools.postprocessing import *', names)
         self.assertTrue({'Plotfile', 'Column', 'DataLog', 'SurfaceHistory', 'AveragedProfiles'} <= set(names))
 
 
+@NEEDS_MPL
 class TestStarWithoutYt(unittest.TestCase):
     def test_star_imports_without_yt_and_leaves_the_lazy_names_out(self):
         r = run("ns = {}; exec('from erftools.postprocessing import *', ns); print(sorted({'Plotfile', 'Column', 'DataLog'} & set(ns)))")
