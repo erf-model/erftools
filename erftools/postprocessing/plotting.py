@@ -348,6 +348,11 @@ def slices(plotfile, variable, outdir='.', k=None, j=None, run_id=None, check=Tr
     plotting. Returns the sidecar record."""
     from erftools.postprocessing import Plotfile                # needs yt
     plotfile = Path(plotfile)
+    head = (plotfile / 'Header').read_text().splitlines()
+    finest = int(head[2 + int(head[1]) + 2])                    # version, ncomp, the names, dimension, time, then finest level
+    if finest > 0:
+        raise ValueError(f'{plotfile.name} is refined (finest level {finest}); slices reads unrefined plotfiles only, because '
+                         'erftools.postprocessing.Plotfile masks the level-0 cells under finer grids')
     ds = Plotfile(str(plotfile)).to_xarray(level=0)
     if variable not in ds:
         raise KeyError(f'{plotfile.name} has no {variable} (it has {", ".join(sorted(ds.data_vars))})')
