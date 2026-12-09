@@ -287,7 +287,7 @@ def taylor(specs, outdir='.', run_id=None):
             raise ValueError(f'no model time has ARM data within {PAIR_WINDOW_S} s ({Path(station_file).name}, {variable})')
         rows.append({'station': read_station(station_file)['station'], 'variable': variable, 'model_field': field, **taylor_stats(model, obs)})
         for f in [station_file, *arm_files]:
-            inputs[Path(f).name] = sha256(f)
+            inputs[(Path(f).name, sha256(f))] = None      # keyed by both so same-named files with different contents stay separate
     title = 'Taylor diagram' + (f', run {run_id}' if run_id else '') + '\n' + '\n'.join(
         f"{i + 1}. {p['station']} {p['variable']}: R={p['correlation']:.2f}, sd ratio {p['std_ratio']:.2f}, "
         f"centred RMS {p['centered_rmse']:.2f} (n={p['n']})" for i, p in enumerate(rows))
@@ -313,7 +313,7 @@ def taylor(specs, outdir='.', run_id=None):
     plt.close(fig)
     record = {'kind': 'taylor', 'run_id': run_id, 'title': title, 'angle_axis': 'correlation',
               'radius_axis': 'standard deviation ratio (model / observed)', 'points': rows,
-              'inputs': [{'name': n, 'sha256': h} for n, h in inputs.items()],
+              'inputs': [{'name': n, 'sha256': h} for n, h in inputs],
               'negative_correlation_drawn_at': 'R=0' if any(p['correlation'] < 0 for p in rows) else None}
     png.with_suffix('.json').write_text(json.dumps(record, indent=2) + '\n')
     return record
