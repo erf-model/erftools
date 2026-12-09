@@ -229,7 +229,13 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
     hours = (t - t[0]) / 3600.0
     gap = line_breaks(t, station['time'])
     broken = lambda y: np.insert(y.astype(float), np.flatnonzero(gap), np.nan)  # noqa: E731  no line across a gap
-    ax.plot(broken(hours), broken(obs), color='black', label=f'ARM {arm_var}' + (f' ({v.arm_height} m)' if v.arm_height else ''))
+    obs_label = f'ARM {arm_var}' + (f' ({v.arm_height} m)' if v.arm_height else '')
+    # Name the height ERF really sampled when it differs from the requested one.
+    if low:
+        model_label = f'ERF {field} (sampled at {low[0]:g} m, requested {model_h} m)'
+    else:
+        model_label = f'ERF {field}' + (f' ({model_h} m)' if model_h is not None else '')
+    ax.plot(broken(hours), broken(obs), color='black', label=obs_label)
     # The model's own series, from the first paired time on (an accumulation from zero there): it has no gaps, and its stretch
     # through a gauge gap is part of the comparison even though the statistics leave it out.
     full_t, full = station['time'], model_column(station, variable)[0] - (273.15 if v.kelvin else 0.0)
@@ -237,7 +243,7 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
     full_t, full = full_t[keep], full[keep]
     if v.accumulate:
         full = full - full[0]
-    ax.plot((full_t - t[0]) / 3600.0, full, color='tab:red', label=f'ERF {field}' + (f' ({model_h} m)' if model_h is not None else ''))
+    ax.plot((full_t - t[0]) / 3600.0, full, color='tab:red', label=model_label)
     ax.set_xlabel(f'hours after {datetime.fromtimestamp(t[0], timezone.utc):%Y-%m-%d %H:%M} UTC')
     ax.set_ylabel(f'{v.label} [{v.unit}]')
     ax.set_title(title, fontsize=10)
@@ -248,6 +254,7 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
     record = {'kind': 'station_vs_arm', 'run_id': run_id, 'station': station['station'], 'variable': variable, 'unit': v.unit,
               'model_field': field, 'arm_variable': arm_var, 'title': title, 'stats': stats,
               'heights': {'model_m': model_h, 'model_sampled_m': low[0] if low else model_h, 'observed_m': v.arm_height},
+              'legend': {'observed': obs_label, 'model': model_label},
               'caveats': caveats,
               'pairing': ('interval end: the observed accumulation up to the last stamp at or before each model time, '
                           f'within {PAIR_WINDOW_S} s' if v.accumulate else f'observed mean within +/-{PAIR_WINDOW_S} s of each model time'),
