@@ -172,6 +172,17 @@ def _outdir(outdir):
     return out
 
 
+def line_breaks(paired_times, model_times):
+    """True where a model time lies strictly between a paired time and the previous one (an omitted observation); False first."""
+    p = np.asarray(paired_times, float)
+    m = np.sort(np.asarray(model_times, float))
+    out = np.zeros(len(p), bool)
+    if len(p) > 1:
+        # a model time strictly inside (prev, cur) exists iff the count below cur exceeds the count up to prev
+        out[1:] = np.searchsorted(m, p[1:], side='left') > np.searchsorted(m, p[:-1], side='right')
+    return out
+
+
 def station_series(station_file, arm_files, variable, outdir='.', run_id=None, arm_variable=None):
     """Plot an ERF station series against an ARM station: <outdir>/station_vs_arm_<station>_<variable>.png and its .json sidecar.
     Returns the sidecar record."""
@@ -216,7 +227,7 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
     plt = _pyplot()
     fig, ax = plt.subplots(figsize=(9, 4.5))
     hours = (t - t[0]) / 3600.0
-    gap = np.concatenate([[False], np.diff(t) > 2 * np.median(np.diff(t))]) if len(t) > 2 else np.zeros(len(t), bool)
+    gap = line_breaks(t, station['time'])
     broken = lambda y: np.insert(y.astype(float), np.flatnonzero(gap), np.nan)  # noqa: E731  no line across a gap
     ax.plot(broken(hours), broken(obs), color='black', label=f'ARM {arm_var}' + (f' ({v.arm_height} m)' if v.arm_height else ''))
     # The model's own series, from the first paired time on (an accumulation from zero there): it has no gaps, and its stretch
