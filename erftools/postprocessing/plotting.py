@@ -107,8 +107,10 @@ def model_column(station, variable):
     for field in v.model:
         if isinstance(field, tuple):
             if all((f, v.height) in cols for f in field):
-                return np.hypot(*(cols[(f, v.height)] for f in field)), '+'.join(field), v.height
-        elif (field, v.height) in cols:
+                speed = np.hypot(*(cols[(f, v.height)] for f in field))
+                if np.isfinite(speed).any():   # an all-missing pair falls through to the next candidate
+                    return speed, '+'.join(field), v.height
+        elif (field, v.height) in cols and np.isfinite(cols[(field, v.height)].astype(float)).any():
             return cols[(field, v.height)].astype(float), field, v.height
         elif (field, None) in cols and np.isfinite(cols[(field, None)]).any():   # a 2-D diagnostic: one value, no height
             return cols[(field, None)].astype(float), field, FIELD_HEIGHT.get(field)
