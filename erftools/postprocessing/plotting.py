@@ -294,14 +294,18 @@ def taylor(specs, outdir='.', run_id=None):
     plt = _pyplot()
     fig = plt.figure(figsize=(7.5, 7.5 + 0.25 * len(rows)))
     ax = fig.add_subplot(111, projection='polar')
-    ax.set_thetamin(0)
-    ax.set_thetamax(90)
+    # a negative correlation needs the second quadrant, otherwise it would look better than it is
+    angle_range = [0, 180] if any(p['correlation'] < 0 for p in rows) else [0, 90]
+    ax.set_thetamin(angle_range[0])
+    ax.set_thetamax(angle_range[1])
     ticks = (0.0, 0.2, 0.4, 0.6, 0.8, 0.9, 0.95, 0.99, 1.0)          # the angle is arccos(correlation)
+    if angle_range[1] == 180:
+        ticks = (-1.0, -0.8, -0.6, -0.4, -0.2) + ticks
     ax.set_thetagrids(np.degrees(np.arccos(ticks)), labels=[f'{c:g}' for c in ticks])
     ax.set_rlim(0, max(1.5, max(p['std_ratio'] for p in rows) * 1.15))
     ax.plot([0], [1.0], marker='*', markersize=14, color='black', label='observed (sd ratio 1, R 1)')
     for i, p in enumerate(rows):
-        theta = float(np.arccos(np.clip(p['correlation'], 0.0, 1.0)))   # a negative correlation is drawn on the R=0 edge
+        theta = float(np.arccos(np.clip(p['correlation'], -1.0, 1.0)))
         ax.plot([theta], [p['std_ratio']], marker='o', markersize=8, label=f"{p['station']} {p['variable']}")
         ax.annotate(str(i + 1), (theta, p['std_ratio']), textcoords='offset points', xytext=(5, 5), fontsize=8)
     fig.text(0.98, 0.02, 'radius: standard deviation ratio (model / observed); angle: correlation', ha='right', fontsize=8)
@@ -314,7 +318,7 @@ def taylor(specs, outdir='.', run_id=None):
     record = {'kind': 'taylor', 'run_id': run_id, 'title': title, 'angle_axis': 'correlation',
               'radius_axis': 'standard deviation ratio (model / observed)', 'points': rows,
               'inputs': [{'name': n, 'sha256': h} for n, h in inputs],
-              'negative_correlation_drawn_at': 'R=0' if any(p['correlation'] < 0 for p in rows) else None}
+              'angle_range_deg': angle_range}
     png.with_suffix('.json').write_text(json.dumps(record, indent=2) + '\n')
     return record
 
