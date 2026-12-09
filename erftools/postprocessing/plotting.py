@@ -24,6 +24,7 @@ import numpy as np
 PAIR_WINDOW_S = 150
 COLUMN = re.compile(r'^# column (\d+): (\w+)')
 HEIGHT = re.compile(r', height=(-?\d+(?:\.\d+)?) m above local terrain')
+SAMPLED = re.compile(r'below the first cell center, so sampled there, at height=(-?\d+(?:\.\d+)?) m')
 
 
 class Variable:
@@ -73,7 +74,7 @@ def read_station(path):
     if not any(line.startswith('# format: erf-station-v1') for line in head):
         raise ValueError(f'{path}: not an ERF station file (no "# format: erf-station-v1" line)')
     name = next(line.split(':', 1)[1].strip() for line in head if line.startswith('# station:'))
-    index, utc = {}, None
+    index, utc, sampled = {}, None, {}
     for line in head:
         m = COLUMN.match(line)
         if not m:
@@ -83,7 +84,11 @@ def read_station(path):
         elif m.group(2) != 'time' and 'NOT AVAILABLE' not in line:
             hm = HEIGHT.search(line)
             h = float(hm.group(1)) if hm else None
-            index[(m.group(2), int(h) if h is not None and h.is_integer() else h)] = int(m.group(1)) - 1
+            key = (m.group(2), int(h) if h is not None and h.is_integer() else h)
+            index[key] = int(m.group(1)) - 1
+            low = SAMPLED.search(line)
+            if low:                    # ERF samples a height below the first cell centre at that centre, and says so in the header
+                sampled[key] = float(low.group(1))
     if utc is None:
         raise ValueError(f'{path}: no UTC timestamp column (set the station timestamp option in the ERF inputs)')
     rows = [line.split() for line in lines if line.strip() and not line.startswith('#')]
@@ -91,7 +96,7 @@ def read_station(path):
     cols = {k: np.array([float(r[i]) for r in rows]) for k, i in index.items()}
     for values in cols.values():
         values[values == MISSING] = np.nan
-    return {'station': name, 'time': time, 'columns': cols}
+    return {'station': name, 'time': time, 'columns': cols, 'sampled_heights': sampled}
 
 
 def model_column(station, variable):
@@ -194,6 +199,9 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
         caveats.insert(0, f'height mismatch: model at {model_h} m above its terrain, ARM at {v.arm_height} m above ground')
     if field in v.caveats:
         caveats.insert(0, v.caveats[field])
+    low = sorted({station.get('sampled_heights', {}).get((f, model_h)) for f in field.split('+')} - {None})
+    if low:
+        caveats.insert(0, f'requested {model_h} m is below the first cell centre: ERF sampled at {low[0]:g} m')
     plt = _pyplot()
     fig, ax = plt.subplots(figsize=(9, 4.5))
     hours = (t - t[0]) / 3600.0
@@ -217,7 +225,8 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
     plt.close(fig)
     record = {'kind': 'station_vs_arm', 'run_id': run_id, 'station': station['station'], 'variable': variable, 'unit': v.unit,
               'model_field': field, 'arm_variable': arm_var, 'title': title, 'stats': stats,
-              'heights': {'model_m': model_h, 'observed_m': v.arm_height}, 'caveats': caveats,
+              'heights': {'model_m': model_h, 'model_sampled_m': low[0] if low else model_h, 'observed_m': v.arm_height},
+              'caveats': caveats,
               'pairing': ('interval end: the observed accumulation up to the last stamp at or before each model time, '
                           f'within {PAIR_WINDOW_S} s' if v.accumulate else f'observed mean within +/-{PAIR_WINDOW_S} s of each model time'),
               'inputs': [{'name': Path(f).name, 'sha256': sha256(f)} for f in [station_file, *arm_files]]}
