@@ -19,13 +19,16 @@ LEVELS = np.array([0.0, 5.0, 12.0, 21.0, 32.0, 45.0])  # node heights above the 
 
 
 def ground():
-    """Node ground height (NX+1, NY+1): a ramp in x."""
+    """Node ground height (NX+1, NY+1): a ramp in x and in y, so no two neighbouring columns or rows agree."""
     i = np.arange(NX + 1)[:, None] * np.ones(NY + 1)[None, :]
-    return 2.0 * i
+    j = np.ones(NX + 1)[:, None] * np.arange(NY + 1)[None, :]
+    return 2.0 * i + 3.0 * j
 
 
 def true_nodes():
-    return ground()[:, :, None] + LEVELS[None, None, :]
+    """Terrain-following levels: squeezed over higher ground, as ERF's are, so the cell thickness differs from column to column."""
+    g = ground()[:, :, None]
+    return g + LEVELS[None, None, :] * (1.0 - g / 60.0)
 
 
 def nu_z():
@@ -50,7 +53,10 @@ class TestHeights(unittest.TestCase):
     def test_layer_thickness_shows_the_stretching(self):
         dz = pl.layer_thickness(true_nodes())
         self.assertEqual(dz.shape, (NX, NY, NZ))
-        np.testing.assert_allclose(dz[0, 0], np.diff(LEVELS))
+        z = true_nodes()
+        np.testing.assert_allclose(dz[1, 1], np.diff(z[1:3, 1:3].mean(axis=(0, 1))))   # the cell's four corner columns
+        np.testing.assert_allclose(dz[0, 0], np.diff(LEVELS) * (1.0 - 2.5 / 60.0))     # stretched, and squeezed by the ground
+        self.assertGreater(np.ptp(dz[:, :, 0]), 0.0)                                   # thinner over higher ground
 
 
 class TestAtHeight(unittest.TestCase):
