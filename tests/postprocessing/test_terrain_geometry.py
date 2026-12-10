@@ -40,8 +40,11 @@ class TestHeights(unittest.TestCase):
     def test_node_heights_undo_the_displacement(self):
         np.testing.assert_allclose(pl.node_heights(nu_z(), dz=DZ), true_nodes())
 
-    def test_node_heights_add_the_domain_bottom(self):
-        np.testing.assert_allclose(pl.node_heights(nu_z(), dz=DZ, z_lo=100.0), true_nodes() + 100.0)
+    def test_node_heights_do_not_add_the_domain_bottom(self):
+        # ERF's nu_z is z_phys_nd - k*dz, and z_phys_nd already includes geometry.prob_lo: a run with the bottom at 100 m gives
+        # z_phys = k*dz + nu_z, and prob_lo + k*dz + nu_z is 100 m too high. So there is no domain-bottom argument to add.
+        with self.assertRaises(TypeError):
+            pl.node_heights(nu_z(), dz=DZ, z_lo=100.0)
 
     def test_cell_heights_are_the_mean_of_the_eight_corners(self):
         zc = pl.cell_heights(true_nodes())
