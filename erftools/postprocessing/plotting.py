@@ -329,10 +329,13 @@ def taylor(specs, outdir='.', run_id=None):
 # grid: x and y are 0, and z is z_phys_nd - k*dz (ERF Source/IO/ERF_Plotfile.cpp, WriteMultiLevelPlotfileWithTerrain). The
 # functions below take numpy arrays, whichever reader produced them, indexed (x, y, z) like AMReX's own arrays.
 
-def node_heights(nu_z, dz, z_lo=0.0):
-    """Node heights above sea level (nx+1, ny+1, nz+1) from amrexvec_nu_z, the Header's uniform dz and the domain's bottom."""
+def node_heights(nu_z, dz):
+    """Node heights above sea level (nx+1, ny+1, nz+1) from amrexvec_nu_z and the Header's uniform dz: k*dz + nu_z. Nothing is
+    added for the domain's bottom: nu_z is z_phys_nd - k*dz, and z_phys_nd already includes geometry.prob_lo.
+    k counts from 0 at the first node of the array, so pass level 0's full column and level 0's dz; a finer level or a sliced
+    array needs its own dz and k offset."""
     nu_z = np.asarray(nu_z, float)
-    return z_lo + dz * np.arange(nu_z.shape[2])[None, None, :] + nu_z
+    return dz * np.arange(nu_z.shape[2])[None, None, :] + nu_z
 
 
 def cell_heights(z_nodes):

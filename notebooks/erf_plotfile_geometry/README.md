@@ -18,8 +18,9 @@ With terrain or a stretched grid (`erf.terrain_type`, `erf.initial_dz` with `erf
 - **`z_phys`**, a cell variable when it is in `erf.plot_vars_1`: each cell centre's height above sea level.
 - **`Nu_nd`**, a nodal MultiFab written beside the cell data (`Level_0/Nu_nd_H`, `Nu_nd_D_*`). Its components, named in the
   Header after the cell variables, are `amrexvec_nu_x`, `amrexvec_nu_y` and `amrexvec_nu_z`: each node's displacement from the
-  uniform grid. `nu_x` and `nu_y` are 0. `nu_z` is the node's height minus `k * dz`, so a node's height is the bottom of the domain
-  plus `k * dz` plus `nu_z` (ERF's `WriteMultiLevelPlotfileWithTerrain`, `Source/IO/ERF_Plotfile.cpp`).
+  uniform grid. `nu_x` and `nu_y` are 0. `nu_z` is the node's height minus `k * dz`, so a node's height is `k * dz` plus
+  `nu_z` (ERF's `WriteMultiLevelPlotfileWithTerrain`, `Source/IO/ERF_Plotfile.cpp`). Nothing is added for the domain's bottom:
+  the heights already include `geometry.prob_lo`, as a run with the bottom at 100 m shows.
 
 ERF's 2-D plotfiles (`erf.plot2d_vars_1`) have one cell in z and no `Nu_nd`; their terrain is the variable `z_surf`.
 
@@ -27,7 +28,7 @@ What follows from the geometry, and what the notebook shows:
 - **Physical height.** Rebuild the node heights from `nu_z`, or use `z_phys`; the two agree.
 - **Stretching.** The cell thickness changes with `k`, and only `z_phys` or `Nu_nd` show it.
 - **Constant `k` against constant height.** Over terrain a level of constant `k` follows the ground. A map at one height needs
-  interpolation along each column, and has no value where the column does not reach it.
+  interpolation along each column, and has no value where the column does not reach it, including below the first cell centre.
 - **Above sea level against above ground.** `z_phys` is above sea level; above ground subtracts the surface height.
 
 ## Readers
