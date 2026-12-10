@@ -323,6 +323,61 @@ def taylor(specs, outdir='.', run_id=None):
     return record
 
 
+# ERF's terrain-following geometry. An ERF plotfile's Header describes a uniform grid (dz = domain height / nz), which is what a
+# generic AMReX reader assumes. With terrain or a stretched grid, ERF also writes the cell-centre height as the variable z_phys, and
+# a nodal MultiFab Nu_nd (Level_0/Nu_nd_*) whose components amrexvec_nu_x, _y, _z are each node's displacement from that uniform
+# grid: x and y are 0, and z is z_phys_nd - k*dz (ERF Source/IO/ERF_Plotfile.cpp, WriteMultiLevelPlotfileWithTerrain). The
+# functions below take numpy arrays, whichever reader produced them, indexed (x, y, z) like AMReX's own arrays.
+
+def node_heights(nu_z, dz, z_lo=0.0):
+    """Node heights above sea level (nx+1, ny+1, nz+1) from amrexvec_nu_z, the Header's uniform dz and the domain's bottom."""
+    nu_z = np.asarray(nu_z, float)
+    return z_lo + dz * np.arange(nu_z.shape[2])[None, None, :] + nu_z
+
+
+def cell_heights(z_nodes):
+    """Cell-centre heights (nx, ny, nz): the mean of each cell's eight corner nodes."""
+    z = np.asarray(z_nodes, float)
+    return 0.125 * sum(z[a:z.shape[0] - 1 + a, b:z.shape[1] - 1 + b, c:z.shape[2] - 1 + c]
+                       for a in (0, 1) for b in (0, 1) for c in (0, 1))
+
+
+def layer_thickness(z_nodes):
+    """Each cell's thickness (nx, ny, nz), from the mean of its four corner columns: dz varies with k on a stretched grid."""
+    z = np.asarray(z_nodes, float)
+    columns = 0.25 * (z[:-1, :-1] + z[1:, :-1] + z[:-1, 1:] + z[1:, 1:])
+    return np.diff(columns, axis=2)
+
+
+def at_height(field, z_cells, height, ground=None):
+    """field (nx, ny, nz) at one height, interpolated linearly in z along each column: above sea level, or above the ground when
+    ground (node heights of the surface, (nx+1, ny+1)) is given. NaN where the height is below the lowest or above the highest
+    cell centre of the column. Over terrain a constant-k level follows the ground; this does not."""
+    field, z_cells = np.asarray(field, float), np.asarray(z_cells, float)
+    target = np.full(field.shape[:2], float(height))
+    if ground is not None:
+        g = np.asarray(ground, float)
+        target = target + 0.25 * (g[:-1, :-1] + g[1:, :-1] + g[:-1, 1:] + g[1:, 1:])
+    out = np.full(field.shape[:2], np.nan)
+    for i in range(field.shape[0]):
+        for j in range(field.shape[1]):
+            out[i, j] = np.interp(target[i, j], z_cells[i, j], field[i, j], left=np.nan, right=np.nan)
+    return out
+
+
+def terrain_section(ax, field, z_nodes, x_nodes, j, physical=True, **kw):
+    """Draw the vertical section of field (nx, ny, nz) along x at row j on ax: at physical height (the nodes between y-nodes j and
+    j+1), or, with physical=False, by k index as a generic reader would. Returns the QuadMesh."""
+    z = np.asarray(z_nodes, float)
+    x = np.asarray(x_nodes, float)
+    if physical:
+        zs = 0.5 * (z[:, j, :] + z[:, j + 1, :])                   # (nx+1, nz+1)
+    else:
+        zs = np.arange(z.shape[2])[None, :] * np.ones(len(x))[:, None]
+    xs = x[:, None] * np.ones(z.shape[2])[None, :]
+    return ax.pcolormesh(xs.T, zs.T, np.asarray(field, float)[:, j, :].T, shading='flat', **kw)
+
+
 class PlotfileCheckFailed(ValueError):
     """The values read do not match the minimum and maximum AMReX's writer recorded."""
 
