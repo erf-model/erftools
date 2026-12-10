@@ -28,7 +28,7 @@ def cells(kind):
 
 def listed():
     section = README.split('## Files in this directory', 1)[-1].split('\n## ', 1)[0]
-    return {m for m in re.findall(r'`([^`\s]+)`', section) if '.' in m}
+    return {m for m in re.findall(r'`([^`\s/]+\.(?:ipynb|py|md|txt|sh))`', section)}
 
 
 def run_block(text):
