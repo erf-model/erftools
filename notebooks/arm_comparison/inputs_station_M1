@@ -1,0 +1,15 @@
+# The ERF inputs lines that make ERF write a station file like sample/Output_Stations/M1.dat: one station at ARM's SAIL M1 site,
+# 10 m above the local terrain, every 300 s, with the three fields the examples compare. precip_total_accum is a 2-D diagnostic
+# (the surface total, no height); temp and wind_speed are sampled at height_agl. Add them to a case's inputs file.
+# The UTC column the plots read is written when the run has a start date: start_datetime below, or a WRFInput or Metgrid start.
+
+start_datetime = "2021-12-24 00:00:00"      # quoted: unquoted, ERF reads only the date and stops
+
+erf.station_names = M1
+erf.M1.lat        = 38.956158
+erf.M1.long       = -106.987856
+erf.M1.height_agl = 10.0
+erf.M1.field      = precip_total_accum temp wind_speed
+
+erf.station_sampling_per = 300.0
+# erf.station_output_dir = Output_Stations     (the default)
