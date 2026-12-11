@@ -77,6 +77,9 @@ python -m erftools.geog --preset slope_limited --landuse modis --grid namelist.w
 ```
 Tests: `pytest tests/geog` (data-dependent tests skip unless `WPS_GEOG_PATH` exists).
 
+HRRR to ERF without WPS on this terrain (route 5: geo_em with 3DEP, `terrain_remap`, then `wrfinput`/`wrfbdy`) is in
+`notebooks/generate_inputs_from_hrrr_without_wps.ipynb`. It is experimental and not yet verified (ERF #5511).
+
 ### Land and snow initial state for Noah-MP (HRRR + geo_em)
 ERF's Noah-MP driver reads its initial land state itself, from the file that
 `ERF_SETUP_FILE_01` names in `namelist.erf`; ERF passes it nothing. An atmosphere-only
