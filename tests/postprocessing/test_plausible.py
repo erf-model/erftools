@@ -68,7 +68,7 @@ class Range(Base):
 class Sidecar(Base):
     def test_the_counts_and_what_masking_cannot_catch_are_in_the_sidecar(self):
         pl.station_series(self.station({'temperature_2m': with_rows(-998.67, (1, 2), 270.0)}), [self.met], 'temperature', outdir=self.d)
-        side = json.loads((self.d / 'station_vs_arm_M1_temperature.json').read_text())
+        side = json.loads(next(self.d.glob('station_vs_arm_*_temperature.json')).read_text())
         self.assertEqual(side['masked'], {'temperature_2m': {'fill': 2, 'out_of_range': 0, 'n': 13}})
         self.assertIn('not detected', side['masking'])
         self.assertIn('180', side['masking'])
