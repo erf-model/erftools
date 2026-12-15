@@ -65,6 +65,11 @@ class Axes(unittest.TestCase):
         self.assertEqual(identifiers, ['erf.plot_file_1'])
         self.assertNotIn('erf.plot_file_1', axes)
 
+    def test_with_two_runs_an_unknown_key_that_differs_is_an_axis(self):
+        axes, identifiers, _ = cv.ensemble_axes({'r1': keys('morrison', 'YSU', **{'erf.terrain_source': 'a'}),
+                                                 'r2': keys('morrison', 'YSU', **{'erf.terrain_source': 'b'})})
+        self.assertEqual((list(axes), identifiers), (['erf.terrain_source'], []))
+
     def test_a_known_key_unique_to_each_run_is_still_an_axis(self):
         runs = {'r1': keys('morrison', 'YSU'), 'r2': keys('wsm6', 'YSU'), 'r3': keys('kessler', 'YSU')}
         axes, identifiers, _ = cv.ensemble_axes(runs)
