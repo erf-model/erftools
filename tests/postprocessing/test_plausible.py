@@ -125,5 +125,25 @@ class Sidecar(Base):
         self.assertNotIn('WARNING', rec['title'])
 
 
+class Wording(unittest.TestCase):
+    def test_a_one_sided_or_missing_range_is_worded_without_none(self):
+        w = pl.mostly_masked({'precip_accum': {'fill': 0, 'out_of_range': 9, 'n': 13}, 'theta': {'fill': 9, 'out_of_range': 0, 'n': 13}})
+        self.assertNotIn('None', ' '.join(w))
+        self.assertIn('9 below -1e-06', w[0])
+        self.assertIn('no physical range', w[1])
+        self.assertIn('0 outside 180..340', pl.mostly_masked({'temp': {'fill': 9, 'out_of_range': 0, 'n': 13}})[0])
+
+    def test_the_refusal_and_the_note_have_no_none(self):
+        st = {'columns': {('precip_accum', 10): np.full(3, np.nan)}, 'masked': {('precip_accum', 10): {'fill': 0, 'out_of_range': 3, 'n': 3}}}
+        with self.assertRaises(ValueError) as cm:
+            pl.model_column(st, 'precipitation')
+        self.assertIn('below -1e-06', str(cm.exception))
+        self.assertNotIn('None', str(cm.exception))
+        self.assertNotIn('None', pl.MASKING)
+
+    def test_read_station_documents_the_counts(self):
+        self.assertIn("'masked'", pl.read_station.__doc__)
+
+
 if __name__ == '__main__':
     unittest.main()
