@@ -69,7 +69,15 @@ class Shares(unittest.TestCase):
         totals = {n: sum(s.values()) for n, s in RUNS.items()}
         shares = cv.spread_shares(totals, LEVELS)
         self.assertEqual(max(shares, key=shares.get), 'scheme')
-        self.assertAlmostEqual(sum(shares.values()), 1.0, places=6)      # a balanced design with no interaction
+
+    def test_an_additive_balanced_design_shares_sum_to_one(self):
+        effect = {'a': -2.0, 'b': 3.0, 'c': -1.0, 'x': 0.5, 'y': -0.5}
+        shares = cv.spread_shares({n: effect[lv['scheme']] + effect[lv['boundary_layer']] for n, lv in LEVELS.items()}, LEVELS)
+        self.assertAlmostEqual(sum(shares.values()), 1.0, places=9)
+        self.assertAlmostEqual(shares['boundary_layer'], 1.5 / 29.5, places=9)    # 6 runs x 0.5^2 of 2 x (4 + 9 + 1) + 1.5
+
+    def test_no_spread_gives_zero_shares(self):
+        self.assertEqual(cv.spread_shares({n: 1.0 for n in LEVELS}, LEVELS), {'boundary_layer': 0.0, 'scheme': 0.0})
 
 
 class Movement(unittest.TestCase):
