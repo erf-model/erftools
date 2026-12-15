@@ -177,7 +177,8 @@ def write_member_inputs(base, members, outdir):
     on duplicate keys). Refuses to overwrite a member file. Returns {member: path}.
 
     One line per key is assumed: a base line holding two definitions (`a = 1 b = 2`, legal in AMReX) is not split, so overriding its second key
-    appends that key a second time.
+    appends that key a second time. Continuation lines are dropped with a replaced key, judged a little more leniently than ERF reads them: a
+    backslash followed by a comment counts as a continuation here, where ERF refuses the base file. The files written never hold that pattern.
     """
     lines = Path(base).read_text().splitlines()
     for name in members:

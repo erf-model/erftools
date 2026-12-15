@@ -89,26 +89,29 @@ def parse_input(fpath):
     """{key: value or [values]} of an ERF inputs file, read by AMReX ParmParse's rules:
 
     - '#' starts a comment that runs to the end of the line (outside double quotes);
-    - a backslash continues a definition onto the next line only as the line's last character; one followed by spaces or a comment does not
-      continue it, and a comment-only line inside a continuation is skipped;
+    - a backslash continues a definition onto the next line only as the line's last character; a backslash anywhere else is an error;
+    - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
+      line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
+      line break before it;
     - a definition runs until the next `key =`, so one line may hold several, and the spaces around '=' are optional;
-    - a value on a new line without a backslash before it is an error, as AMReX aborts on it.
+    - any other value on a new line is an error, as AMReX aborts on it ("Multiple lines ... Must use \\ for line continuation").
 
     A single value is returned as a string with its quotes stripped; several as a list. A key defined twice keeps its last value.
     """
     with open(fpath, 'r', newline='') as f:
         lines = f.read().splitlines()
-    tokens, continuing = [], False                       # tokens: (token, starts a new line)
+    tokens, line_break = [], False                       # tokens: (token, a counted line break since the token before)
     for line in lines:
         code = _strip_comment(line)
-        if not code.strip() and continuing and code != line:
-            continue                                     # a comment-only line inside a continuation
-        new_line = not continuing
-        continuing = code == line and line.endswith('\\')
-        if continuing:
+        comment = code != line
+        continued = not comment and line.endswith('\\')
+        if continued:
             code = code[:-1]
-        for k, tok in enumerate(_split_tokens(code)):
-            tokens.append((tok, new_line and k == 0))
+        for tok in _split_tokens(code):
+            tokens.append((tok, line_break))
+            line_break = False
+        if not continued and not comment:                # the line breaks AMReX counts: not after a backslash, not ending a comment
+            line_break = True
     pp, key, vals = {}, None, []
 
     def close():
@@ -128,6 +131,8 @@ def parse_input(fpath):
             raise ValueError(f'{fpath}: "=" without a key')
         if key is None:
             raise ValueError(f'{fpath}: a value, {tok}, before any key')
+        if tok == '\\':
+            raise ValueError(f'{fpath}: {key} has a \\ that is not the last character of its line')
         if starts_line:
             raise ValueError(f'{fpath}: {key} continues on a new line ({tok}) without a \\ at the end of the line before')
         vals.append(tok)
