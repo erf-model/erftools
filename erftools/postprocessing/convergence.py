@@ -104,19 +104,25 @@ def read_inputs(path):
     return {k: ' '.join(v) if isinstance(v, list) else v for k, v in pp.items()}
 
 
+def _value(keys, k, known):
+    v = str(keys[k]) if k in keys else UNSET
+    return v.lower() if k in known else v
+
+
 def ensemble_axes(runs, known=ERF_AXES):
     """(axes, identifiers, levels) of runs given as {run: {inputs key: value}}.
 
     A key whose value varies across the runs is an axis. Keys that split the runs the same way are one axis: a known key (ERF_AXES, by default
     microphysics, boundary layer and land) names it, else the first key alphabetically, and the others are listed as folded. An unknown key that
     differs in every run (more than two runs) is an identifier, such as an output name, not an axis; a known key never is, since one run per
-    scheme is a fresh first batch. axes: {name: {'key', 'folded'}}; levels: {run: {axis name: lower-cased value, or '<unset>'}}.
+    scheme is a fresh first batch. The known keys' values are compared lower-cased, as ERF reads them case-insensitively; other values as written.
+    axes: {name: {'key', 'folded'}}; levels: {run: {axis name: value (lower-cased for a known key), or '<unset>'}}.
     """
     names = list(runs)
     keys = sorted({k for r in names for k in runs[r]})
     parts, identifiers = {}, []
     for k in keys:
-        vals = [str(runs[r].get(k, UNSET)) for r in names]
+        vals = [_value(runs[r], k, known) for r in names]
         if len(set(vals)) < 2:
             continue
         if k not in known and len(names) > 2 and len(set(vals)) == len(names):
@@ -128,7 +134,7 @@ def ensemble_axes(runs, known=ERF_AXES):
     for group in parts.values():
         lead = next((k for k in known if k in group), group[0])
         axes[known.get(lead, lead)] = dict(key=lead, folded=[k for k in group if k != lead])
-    levels = {r: {a: str(runs[r][ax['key']]).lower() if ax['key'] in runs[r] else UNSET for a, ax in axes.items()} for r in names}
+    levels = {r: {a: _value(runs[r], ax['key'], known) for a, ax in axes.items()} for r in names}
     return axes, identifiers, levels
 
 
@@ -148,25 +154,57 @@ def factorial_members(choices):
     return {'_'.join(str(v).lower() for v in combo): dict(zip(keys, combo)) for combo in product(*(choices[k] for k in keys))}
 
 
+def _live_key(line):
+    """The key a line sets, or None: text after '#' is a comment, so a commented-out key or a '=' inside a comment sets nothing."""
+    code = line.split('#', 1)[0]
+    return code.split('=', 1)[0].strip() if '=' in code else None
+
+
+def _continues(line):
+    return line.split('#', 1)[0].rstrip().endswith('\\')
+
+
+def _text(v):
+    return ' '.join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v)
+
+
 def write_member_inputs(base, members, outdir):
-    """Write <outdir>/<member>/inputs for each member: the base inputs file with each of the member's keys set (its line replaced, or added at
-    the end if the base lacks it). Refuses to overwrite a member file. Returns {member: path}."""
+    """Write <outdir>/<member>/inputs for each member: the base inputs file with each of the member's keys set (its line and any continuation
+    lines replaced, or added at the end if the base lacks it). A list or tuple value is written space-separated. Refused before anything is
+    written: a member name that is empty, holds '/' or starts with '.', and a base that sets one of the replaced keys more than once (ERF aborts
+    on duplicate keys). Refuses to overwrite a member file. Returns {member: path}.
+
+    One line per key is assumed: a base line holding two definitions (`a = 1 b = 2`, legal in AMReX) is not split, so overriding its second key
+    appends that key a second time.
+    """
     lines = Path(base).read_text().splitlines()
+    for name in members:
+        if not name or '/' in name or '\\' in name or name.startswith('.'):
+            raise ConvergenceError('bad_member_name', f'{name!r}: a member name must be one plain folder name')
+    live, skipping = [], False
+    for line in lines:
+        if not skipping:
+            live.append(_live_key(line))
+        skipping = _continues(line)
+    wanted = {k for overrides in members.values() for k in overrides}
+    twice = sorted(k for k in wanted if live.count(k) > 1)
+    if twice:
+        raise ConvergenceError('duplicate_key', f"{Path(base).name} sets {', '.join(twice)} more than once")
     out = {}
     for name, overrides in members.items():
         text, skipping, done = [], False, set()
         for line in lines:
             if skipping:                                   # the continuation lines of a replaced key
-                skipping = line.split('#', 1)[0].rstrip().endswith('\\')
+                skipping = _continues(line)
                 continue
-            key = line.split('#', 1)[0].split('=', 1)[0].strip() if '=' in line.split('#', 1)[0] else None
+            key = _live_key(line)
             if key in overrides:
-                text.append(f'{key} = {overrides[key]}')
+                text.append(f'{key} = {_text(overrides[key])}')
                 done.add(key)
-                skipping = line.split('#', 1)[0].rstrip().endswith('\\')
+                skipping = _continues(line)
             else:
                 text.append(line)
-        text += [f'{k} = {v}' for k, v in overrides.items() if k not in done]
+        text += [f'{k} = {_text(v)}' for k, v in overrides.items() if k not in done]
         p = Path(outdir) / name / 'inputs'
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, 'x') as f:
