@@ -8,8 +8,12 @@ when every diagram has settled, at the cap, or when the batches run out, and nam
 
 The series come from the caller: for an ERF station file, read_station and model_column in .plotting give the values of a variable at the
 station times. The tolerance and cap have no default.
+
+For ERF ensembles, ensemble_axes reads the axes and each run's levels from its inputs keys (read_inputs), naming the microphysics, boundary-layer
+and land axes; factorial_members and write_member_inputs lay out the members of a microphysics and boundary-layer ensemble as inputs files.
 """
 import math
+from pathlib import Path
 
 from .plotting import taylor_stats
 
@@ -85,6 +89,90 @@ def settled(entries, k, tolerance):
         if x['moved_max'] is None or x['moved_max'] >= tolerance or x['new_points'] or x['leading_axis_changed']:
             return False
     return True
+
+
+# ---- ERF ensembles: axes from inputs keys, members as inputs files -----------------------------------------------------------------------------
+
+ERF_AXES = {'erf.moisture_model': 'microphysics', 'erf.pbl_type': 'boundary_layer', 'erf.land_surface_model': 'land'}
+UNSET = '<unset>'
+
+
+def read_inputs(path):
+    """{key: value} of an ERF inputs file, read with ERF's own parser (erftools.inputs); a list value is joined with single spaces."""
+    from erftools.inputs import ERFInputs
+    pp = ERFInputs.parse_input(None, path)
+    return {k: ' '.join(v) if isinstance(v, list) else v for k, v in pp.items()}
+
+
+def ensemble_axes(runs, known=ERF_AXES):
+    """(axes, identifiers, levels) of runs given as {run: {inputs key: value}}.
+
+    A key whose value varies across the runs is an axis. Keys that split the runs the same way are one axis: a known key (ERF_AXES, by default
+    microphysics, boundary layer and land) names it, else the first key alphabetically, and the others are listed as folded. An unknown key that
+    differs in every run (more than two runs) is an identifier, such as an output name, not an axis; a known key never is, since one run per
+    scheme is a fresh first batch. axes: {name: {'key', 'folded'}}; levels: {run: {axis name: lower-cased value, or '<unset>'}}.
+    """
+    names = list(runs)
+    keys = sorted({k for r in names for k in runs[r]})
+    parts, identifiers = {}, []
+    for k in keys:
+        vals = [str(runs[r].get(k, UNSET)) for r in names]
+        if len(set(vals)) < 2:
+            continue
+        if k not in known and len(names) > 2 and len(set(vals)) == len(names):
+            identifiers.append(k)
+            continue
+        first = {}
+        parts.setdefault(tuple(first.setdefault(v, len(first)) for v in vals), []).append(k)
+    axes = {}
+    for group in parts.values():
+        lead = next((k for k in known if k in group), group[0])
+        axes[known.get(lead, lead)] = dict(key=lead, folded=[k for k in group if k != lead])
+    levels = {r: {a: str(runs[r][ax['key']]).lower() if ax['key'] in runs[r] else UNSET for a, ax in axes.items()} for r in names}
+    return axes, identifiers, levels
+
+
+def factorial_members(choices):
+    """{member name: {key: value}}, every combination of `choices` ({inputs key: [values]}); the name joins the lower-cased values with '_'.
+    Microphysics schemes are checked against erftools.erfparms.moisture_models."""
+    from itertools import product
+    from erftools.erfparms import moisture_models
+    for k, vals in choices.items():
+        if len(set(vals)) < 2:
+            raise ConvergenceError('one_choice', f'{k}: an axis needs at least two choices, got {vals!r}')
+        if k == 'erf.moisture_model':
+            bad = [v for v in vals if v.lower() not in moisture_models]
+            if bad:
+                raise ConvergenceError('unknown_scheme', f"{k}: {', '.join(bad)} not among ERF's moisture models")
+    keys = list(choices)
+    return {'_'.join(str(v).lower() for v in combo): dict(zip(keys, combo)) for combo in product(*(choices[k] for k in keys))}
+
+
+def write_member_inputs(base, members, outdir):
+    """Write <outdir>/<member>/inputs for each member: the base inputs file with each of the member's keys set (its line replaced, or added at
+    the end if the base lacks it). Refuses to overwrite a member file. Returns {member: path}."""
+    lines = Path(base).read_text().splitlines()
+    out = {}
+    for name, overrides in members.items():
+        text, skipping, done = [], False, set()
+        for line in lines:
+            if skipping:                                   # the continuation lines of a replaced key
+                skipping = line.split('#', 1)[0].rstrip().endswith('\\')
+                continue
+            key = line.split('#', 1)[0].split('=', 1)[0].strip() if '=' in line.split('#', 1)[0] else None
+            if key in overrides:
+                text.append(f'{key} = {overrides[key]}')
+                done.add(key)
+                skipping = line.split('#', 1)[0].rstrip().endswith('\\')
+            else:
+                text.append(line)
+        text += [f'{k} = {v}' for k, v in overrides.items() if k not in done]
+        p = Path(outdir) / name / 'inputs'
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, 'x') as f:
+            f.write('\n'.join(text) + '\n')
+        out[name] = p
+    return out
 
 
 def batch_readout(batches, diagrams, levels, *, tolerance, cap):
