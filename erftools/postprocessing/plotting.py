@@ -5,6 +5,10 @@ Each plot writes a PNG and a JSON sidecar beside it. The sidecar holds the input
 variable, the heights and the key numbers. The key numbers are also printed in the title, because a reader (a person or a
 model) reads printed numbers reliably and small plotted values poorly.
 
+Station values that are ERF's fill (exact, or smeared by the station sampler) or outside a field's physical range are masked as
+missing and counted in the sidecar. A field mostly masked is flagged in the title and caveats, never replaced by another field. A
+wrong value that looks physical is not caught.
+
     python -m erftools.postprocessing.plotting station Station_M1.txt ARMData/ --variable precipitation --outdir Plots
     python -m erftools.postprocessing.plotting taylor --point Station_M1.txt ARMData/ temperature --outdir Plots
     python -m erftools.postprocessing.plotting slices plt03600 --variable theta --k 24 --j 100 --outdir Plots
@@ -59,6 +63,17 @@ VARIABLES = {
 # A 2-D field whose name gives its height (ERF's 2-D diagnostics carry no height in the station header).
 FIELD_HEIGHT = {'temperature_2m': 2}
 MISSING = -999.0          # what ERF writes for a 2-D diagnostic it cannot compute here, and for wind_dir when calm
+FILL_BAND = 2.0           # the station sampler interpolates between cells, so a fill beside valid cells arrives as, e.g., -998.67
+# Physical ranges of ERF station fields, in the file's units (K, m/s, mm); a value outside is masked as missing. None: no bound.
+PLAUSIBLE = {'temp': (180.0, 340.0), 'temperature_2m': (180.0, 340.0),
+             'wind_speed': (0.0, 100.0), 'magvel': (0.0, 100.0),
+             'u_east': (-100.0, 100.0), 'v_north': (-100.0, 100.0), 'x_velocity': (-100.0, 100.0), 'y_velocity': (-100.0, 100.0),
+             'precip_total_accum': (0.0, None), 'precip_accum': (0.0, None), 'rain_accum': (0.0, None)}
+MOSTLY = 0.5              # a column with more than this share masked is flagged
+MASKING = (f'Masked as missing: ERF\'s fill value {MISSING:g} (and values within {FILL_BAND:g} of it, where the station sampler mixed it '
+           'with valid cells), and values outside each field\'s physical range ('
+           + '; '.join(f"{k} {'' if lo is None else f'{lo:g}'}..{'' if hi is None else f'{hi:g}'}" for k, (lo, hi) in PLAUSIBLE.items())
+           + '). A wrong value that looks physical, such as a uniformly cold 2 m temperature, is not detected.')
 ARM_KINDS = {'accum_nrt': 'interval', 'pluvio_bucket_nrt': 'sample', 'tbrg_precip_total_corr': 'interval'}
 
 
@@ -94,9 +109,19 @@ def read_station(path):
     rows = [line.split() for line in lines if line.strip() and not line.startswith('#')]
     time = np.array([datetime.fromisoformat(r[utc]).replace(tzinfo=timezone.utc).timestamp() for r in rows])
     cols = {k: np.array([float(r[i]) for r in rows]) for k, i in index.items()}
-    for values in cols.values():
-        values[values == MISSING] = np.nan
-    return {'station': name, 'time': time, 'columns': cols, 'sampled_heights': sampled}
+    masked = {}
+    for key, values in cols.items():
+        fill = np.abs(values - MISSING) < FILL_BAND
+        lo, hi = PLAUSIBLE.get(key[0], (None, None))
+        out = np.zeros(len(values), bool)
+        if lo is not None:
+            out |= values < lo
+        if hi is not None:
+            out |= values > hi
+        out &= ~fill
+        values[fill | out] = np.nan
+        masked[key] = {'fill': int(fill.sum()), 'out_of_range': int(out.sum()), 'n': int(len(values))}
+    return {'station': name, 'time': time, 'columns': cols, 'sampled_heights': sampled, 'masked': masked}
 
 
 def model_column(station, variable):
@@ -110,12 +135,47 @@ def model_column(station, variable):
                 speed = np.hypot(*(cols[(f, v.height)] for f in field))
                 if np.isfinite(speed).any():   # an all-missing pair falls through to the next candidate
                     return speed, '+'.join(field), v.height
-        elif (field, v.height) in cols and np.isfinite(cols[(field, v.height)].astype(float)).any():
-            return cols[(field, v.height)].astype(float), field, v.height
-        elif (field, None) in cols and np.isfinite(cols[(field, None)]).any():   # a 2-D diagnostic: one value, no height
-            return cols[(field, None)].astype(float), field, FIELD_HEIGHT.get(field)
+                _refuse_implausible(station, [(f, v.height) for f in field])
+        else:
+            for key in ((field, v.height), (field, None)):              # (field, None): a 2-D diagnostic, one value, no height
+                if key in cols and np.isfinite(cols[key].astype(float)).any():
+                    return cols[key].astype(float), field, v.height if key[1] is not None else FIELD_HEIGHT.get(field)
+            _refuse_implausible(station, [(field, v.height), (field, None)])
     names = ', '.join('+'.join(f) if isinstance(f, tuple) else f for f in v.model)
     raise KeyError(f"the station file has none of {names} at {v.height} m; add one to the station's field list")
+
+
+def _refuse_implausible(station, keys):
+    """An all-missing column falls through to the next field only when ERF wrote it as fill (the field is not available here). One with
+    values outside the physical range is an ERF output to look at, not to replace silently."""
+    for key in keys:
+        m = station.get('masked', {}).get(key)
+        if m and m['out_of_range']:
+            lo, hi = PLAUSIBLE[key[0]]
+            raise ValueError(f"{key[0]}: all {m['n']} values are fill or outside its physical range {lo}..{hi} ({m['out_of_range']} outside); "
+                             'it is not replaced by another field: check the ERF output')
+
+
+def masked_counts(station, variable, field):
+    """{station field: {'fill', 'out_of_range', 'n'}} for the field or fields `model_column` used."""
+    v, out = VARIABLES[variable], {}
+    for f in field.split('+'):
+        key = next((k for k in ((f, v.height), (f, None)) if k in station.get('masked', {})), None)
+        if key is not None:
+            out[f] = station['masked'][key]
+    return out
+
+
+def mostly_masked(counts):
+    """One warning per field with more than half its values masked."""
+    out = []
+    for f, c in counts.items():
+        k = c['fill'] + c['out_of_range']
+        if c['n'] and k > MOSTLY * c['n']:
+            lo, hi = PLAUSIBLE.get(f, (None, None))
+            out.append(f"WARNING: {f}: {k} of {c['n']} values masked ({c['fill']} fill, {c['out_of_range']} outside {lo}..{hi}); "
+                       'the series is mostly missing and was not replaced by another field: check the ERF output')
+    return out
 
 
 def arm_series(ds, var):
@@ -224,6 +284,11 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
     low = sorted({station.get('sampled_heights', {}).get((f, model_h)) for f in field.split('+')} - {None})
     if low:
         caveats.insert(0, f'requested {model_h} m is below the first cell centre: ERF sampled at {low[0]:g} m')
+    masked = masked_counts(station, variable, field)
+    warnings = mostly_masked(masked)
+    caveats[:0] = warnings
+    if warnings:
+        title += '\n' + '; '.join(w.split(';')[0] for w in warnings)
     plt = _pyplot()
     fig, ax = plt.subplots(figsize=(9, 4.5))
     hours = (t - t[0]) / 3600.0
@@ -255,7 +320,7 @@ def station_series(station_file, arm_files, variable, outdir='.', run_id=None, a
               'model_field': field, 'arm_variable': arm_var, 'title': title, 'stats': stats,
               'heights': {'model_m': model_h, 'model_sampled_m': low[0] if low else model_h, 'observed_m': v.arm_height},
               'legend': {'observed': obs_label, 'model': model_label},
-              'caveats': caveats,
+              'caveats': caveats, 'masked': masked, 'masking': MASKING,
               'pairing': ('interval end: the observed accumulation up to the last stamp at or before each model time, '
                           f'within {PAIR_WINDOW_S} s' if v.accumulate else f'observed mean within +/-{PAIR_WINDOW_S} s of each model time'),
               'inputs': [{'name': Path(f).name, 'sha256': sha256(f)} for f in [station_file, *arm_files]]}
@@ -281,16 +346,19 @@ def taylor(specs, outdir='.', run_id=None):
     from erftools.observations.arm import read_arm
     rows, inputs = [], {}
     for station_file, arm_files, variable in specs:
-        t, model, obs, field = paired(read_station(station_file), *arm_series(read_arm(arm_files), VARIABLES[variable].arm), variable)
+        st = read_station(station_file)
+        t, model, obs, field = paired(st, *arm_series(read_arm(arm_files), VARIABLES[variable].arm), variable)
         if not len(t):
             # empty arrays give NaN standard deviations that would slip past the zero check in taylor_stats
             raise ValueError(f'no model time has ARM data within {PAIR_WINDOW_S} s ({Path(station_file).name}, {variable})')
-        rows.append({'station': read_station(station_file)['station'], 'variable': variable, 'model_field': field, **taylor_stats(model, obs)})
+        counts = masked_counts(st, variable, field)
+        rows.append({'station': st['station'], 'variable': variable, 'model_field': field, **taylor_stats(model, obs), 'masked': counts,
+                     'warnings': mostly_masked(counts)})
         for f in [station_file, *arm_files]:
             inputs[(Path(f).name, sha256(f))] = None      # keyed by both so same-named files with different contents stay separate
     title = 'Taylor diagram' + (f', run {run_id}' if run_id else '') + '\n' + '\n'.join(
         f"{i + 1}. {p['station']} {p['variable']}: R={p['correlation']:.2f}, sd ratio {p['std_ratio']:.2f}, "
-        f"centred RMS {p['centered_rmse']:.2f} (n={p['n']})" for i, p in enumerate(rows))
+        f"centred RMS {p['centered_rmse']:.2f} (n={p['n']})" + ''.join(f"; {w.split(';')[0]}" for w in p['warnings']) for i, p in enumerate(rows))
     plt = _pyplot()
     fig = plt.figure(figsize=(7.5, 7.5 + 0.25 * len(rows)))
     ax = fig.add_subplot(111, projection='polar')
@@ -318,7 +386,7 @@ def taylor(specs, outdir='.', run_id=None):
     record = {'kind': 'taylor', 'run_id': run_id, 'title': title, 'angle_axis': 'correlation',
               'radius_axis': 'standard deviation ratio (model / observed)', 'points': rows,
               'inputs': [{'name': n, 'sha256': h} for n, h in inputs],
-              'angle_range_deg': angle_range}
+              'angle_range_deg': angle_range, 'masking': MASKING}
     png.with_suffix('.json').write_text(json.dumps(record, indent=2) + '\n')
     return record
 
