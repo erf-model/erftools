@@ -150,6 +150,9 @@ TRICKY = """amr.n_cell = 64 \\
 erf.x = 1 # erf.pbl_type = YSU
 erf.moisture_model = kessler \\
                      # a continuation that ends in a comment
+geometry.prob_lo = 0 0 \\  # a comment after the backslash
+                   0
+erf.y = 2  # a comment that ends in a backslash \\
 erf.fixed_dt = 2.0
 """
 
@@ -165,13 +168,14 @@ class MemberText(unittest.TestCase):
     def test_continuations_comments_and_commented_keys(self):
         d, base, out = write(TRICKY, None)
         with d:
-            p = cv.write_member_inputs(base, {'one': {'amr.n_cell': '32 32 16', 'erf.pbl_type': 'MYNN25', 'erf.moisture_model': 'wsm6'}}, out)['one']
+            members = {'one': {'amr.n_cell': '32 32 16', 'erf.pbl_type': 'MYNN25', 'erf.moisture_model': 'wsm6', 'geometry.prob_lo': '0 0 -1',
+                               'erf.y': 3}}
+            p = cv.write_member_inputs(base, members, out)['one']
             text, k = p.read_text(), cv.read_inputs(p)
         self.assertEqual(text, 'amr.n_cell = 32 32 16\n# erf.pbl_type = YSU\nerf.x = 1 # erf.pbl_type = YSU\nerf.moisture_model = wsm6\n'
-                               'erf.fixed_dt = 2.0\nerf.pbl_type = MYNN25\n')
-        self.assertEqual((k['amr.n_cell'], k['erf.pbl_type'], k['erf.moisture_model'], k['erf.x'], k['erf.fixed_dt']),
-                         ('32 32 16', 'MYNN25', 'wsm6', '1', '2.0'))
-
+                               'geometry.prob_lo = 0 0 -1\nerf.y = 3\nerf.fixed_dt = 2.0\nerf.pbl_type = MYNN25\n')
+        self.assertEqual((k['amr.n_cell'], k['erf.pbl_type'], k['erf.moisture_model'], k['erf.x'], k['erf.fixed_dt'], k['geometry.prob_lo'],
+                          k['erf.y']), ('32 32 16', 'MYNN25', 'wsm6', '1', '2.0', '0 0 -1', '3'))
     def test_a_list_value_is_written_space_separated(self):
         d, base, out = write(BASE, None)
         with d:
