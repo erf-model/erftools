@@ -37,6 +37,16 @@ class ReadInputs(unittest.TestCase):
         self.assertEqual(k['amr.n_cell'], '32 32 16')
         self.assertNotIn('#', ''.join(k.values()))
 
+    def test_erftools_inputs_parses_at_module_level_and_the_method_agrees(self):
+        from erftools import inputs
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'inputs'
+            p.write_text(BASE)
+            module = inputs.parse_input(p)
+            method = inputs.ERFInputs.__new__(inputs.ERFInputs).parse_input(p)
+        self.assertEqual(module, method)
+        self.assertEqual(module['amr.n_cell'], ['32', '32', '16'])
+
 
 class Axes(unittest.TestCase):
     RUNS = {'r1': keys('Morrison', 'MYNN25'), 'r2': keys('WSM6', 'MYNN25'), 'r3': keys('Morrison', 'YSU'), 'r4': keys('WSM6', 'YSU')}
