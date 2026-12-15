@@ -52,45 +52,88 @@ def to_datetime(dt):
     return parser.parse(dt)
 
 
+def _strip_comment(line):
+    """The line up to a '#' that is not inside double quotes."""
+    quoted = False
+    for i, ch in enumerate(line):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == '#' and not quoted:
+            return line[:i]
+    return line
+
+
+def _split_tokens(code):
+    """Whitespace-separated tokens, with '=' its own token and a double-quoted string one token (quotes kept)."""
+    tokens, cur, quoted = [], '', False
+    for ch in code:
+        if ch == '"':
+            cur += ch
+            quoted = not quoted
+        elif quoted:
+            cur += ch
+        elif ch.isspace() or ch == '=':
+            if cur:
+                tokens.append(cur)
+                cur = ''
+            if ch == '=':
+                tokens.append('=')
+        else:
+            cur += ch
+    if cur:
+        tokens.append(cur)
+    return tokens
+
+
 def parse_input(fpath):
-    """{key: value or [values]} of an ERF inputs file: comments stripped, a line ending in a backslash continued on the next."""
-    pp = {}
-    with open(fpath,'r') as f:
-        prevline = ''
-        for line in f:
-            line = line.strip()
+    """{key: value or [values]} of an ERF inputs file, read by AMReX ParmParse's rules:
 
-            # strip comments
-            try:
-                trailingcomment = line.index('#')
-            except ValueError:
-                pass
-            else:
-                line = line[:trailingcomment].rstrip()
-            if line == '':
-                continue
+    - '#' starts a comment that runs to the end of the line (outside double quotes);
+    - a backslash continues a definition onto the next line only as the line's last character; one followed by spaces or a comment does not
+      continue it, and a comment-only line inside a continuation is skipped;
+    - a definition runs until the next `key =`, so one line may hold several, and the spaces around '=' are optional;
+    - a value on a new line without a backslash before it is an error, as AMReX aborts on it.
 
-            # allow multiline
-            if line.endswith('\\'):
-                prevline += ' ' + line
-                continue
-            elif prevline != '':
-                line = prevline + ' ' + line
-                prevline = ''
+    A single value is returned as a string with its quotes stripped; several as a list. A key defined twice keeps its last value.
+    """
+    with open(fpath, 'r', newline='') as f:
+        lines = f.read().splitlines()
+    tokens, continuing = [], False                       # tokens: (token, starts a new line)
+    for line in lines:
+        code = _strip_comment(line)
+        if not code.strip() and continuing and code != line:
+            continue                                     # a comment-only line inside a continuation
+        new_line = not continuing
+        continuing = code == line and line.endswith('\\')
+        if continuing:
+            code = code[:-1]
+        for k, tok in enumerate(_split_tokens(code)):
+            tokens.append((tok, new_line and k == 0))
+    pp, key, vals = {}, None, []
 
-            # finally parse
-            split = line.split('=')
-            key = split[0].rstrip()
-            val = split[1].lstrip()
-            vals = val.split()
-            if len(vals) == 1:
-                val = vals[0]
-                val = val.strip('"').strip("'")
-                pp[key] = val
-            else:
-                pp[key] = vals
+    def close():
+        if key is not None:
+            single = len(vals) == 1
+            pp[key] = vals[0].strip('"').strip("'") if single else list(vals)
+
+    i = 0
+    while i < len(tokens):
+        tok, starts_line = tokens[i]
+        if i + 1 < len(tokens) and tokens[i + 1][0] == '=' and tok != '=':
+            close()
+            key, vals = tok, []
+            i += 2
+            continue
+        if tok == '=':
+            raise ValueError(f'{fpath}: "=" without a key')
+        if key is None:
+            raise ValueError(f'{fpath}: a value, {tok}, before any key')
+        if starts_line:
+            raise ValueError(f'{fpath}: {key} continues on a new line ({tok}) without a \\ at the end of the line before')
+        vals.append(tok)
+        i += 1
+    close()
     return pp
-
 
 class ERFInputs(object):
     """Input data container with validation and output"""
