@@ -96,30 +96,30 @@ def entry(moved, new=(), changed=False):
 
 class Settled(unittest.TestCase):
     def test_two_clean_batches_settle(self):
-        self.assertTrue(cv.settled([entry(None), entry(0.01), entry(0.01)], 2, 0.05))
+        self.assertTrue(cv.settled([entry(None), entry(0.01), entry(0.01)], 2, 0.1))
 
     def test_each_condition_blocks(self):
         for later in ([entry(0.01, new=['x']), entry(0.01)], [entry(0.01), entry(0.01, new=['x'])],
                       [entry(0.01, changed=True), entry(0.01)], [entry(0.01), entry(0.01, changed=True)],
-                      [entry(0.05), entry(0.01)], [entry(0.01), entry(0.05)]):
-            self.assertFalse(cv.settled([entry(None)] + later, 2, 0.05), later)
+                      [entry(0.1), entry(0.01)], [entry(0.01), entry(0.1)]):
+            self.assertFalse(cv.settled([entry(None)] + later, 2, 0.1), later)
 
     def test_the_first_two_batches_never_settle(self):
-        self.assertFalse(cv.settled([entry(None), entry(0.0)], 1, 0.05))
+        self.assertFalse(cv.settled([entry(None), entry(0.0)], 1, 0.1))
 
 
 class Readout(unittest.TestCase):
     BATCHES = [['a_x', 'b_y', 'c_x'], ['a_y', 'b_x'], ['c_y']]
 
     def test_one_entry_per_batch_and_diagram_with_movement_after_the_first(self):
-        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.05, cap=6)
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.1, cap=4)
         self.assertEqual([b['n_runs'] for b in r['batches']], [3, 5, 6])
         d = r['batches'][0]['diagrams']['precipitation vs gauge']
         self.assertIsNone(d['moved_max'])
         self.assertIsNotNone(r['batches'][1]['diagrams']['precipitation vs gauge']['moved_max'])
 
     def test_a_generous_tolerance_converges_at_the_third_batch(self):
-        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=10.0, cap=6)
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=10.0, cap=4)
         self.assertEqual((r['stop']['reason'], r['stop']['batch']), ('converged', 3))
 
     def test_the_cap_stops_it(self):
@@ -127,25 +127,25 @@ class Readout(unittest.TestCase):
         self.assertEqual((r['stop']['reason'], r['stop']['batch']), ('cap', 2))
 
     def test_running_out_of_runs_stops_it(self):
-        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.0, cap=6)
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.0, cap=4)
         self.assertEqual(r['stop']['reason'], 'no more runs')
         self.assertEqual(r['stop']['slowest'], 'precipitation vs gauge')
 
     def test_a_batch_that_adds_no_new_run_is_refused(self):
         for batches in ([['a_x', 'b_y', 'c_x'], ['a_x']], [['a_x', 'b_y', 'c_x'], []]):
             with self.assertRaises(cv.ConvergenceError) as cm:
-                cv.batch_readout(batches, diagrams(), LEVELS, tolerance=0.05, cap=6)
+                cv.batch_readout(batches, diagrams(), LEVELS, tolerance=0.1, cap=4)
             self.assertEqual(cm.exception.code, 'no_new_run')
 
     def test_a_run_with_no_series_is_refused(self):
         with self.assertRaises(cv.ConvergenceError) as cm:
-            cv.batch_readout([['a_x', 'zz']], diagrams(), LEVELS, tolerance=0.05, cap=6)
+            cv.batch_readout([['a_x', 'zz']], diagrams(), LEVELS, tolerance=0.1, cap=4)
         self.assertEqual(cm.exception.code, 'missing_run')
 
     def test_the_tolerance_and_cap_are_required_and_checked(self):
         with self.assertRaises(TypeError):
             cv.batch_readout(self.BATCHES, diagrams(), LEVELS)
-        for tol, cap, code in ((-0.1, 6, 'bad_tolerance'), (0.05, 0, 'bad_cap')):
+        for tol, cap, code in ((-0.1, 4, 'bad_tolerance'), (0.1, 0, 'bad_cap')):
             with self.assertRaises(cv.ConvergenceError) as cm:
                 cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=tol, cap=cap)
             self.assertEqual(cm.exception.code, code)
@@ -155,7 +155,7 @@ class Readout(unittest.TestCase):
         d['wind vs anemometer'] = dict(obs={h: 2.0 + math.sin(h / 3) for h in HOURS},
                                        series={n: {h: 2.0 + math.sin(h / 3) + (0.5 if n.endswith('y') else 0) * math.cos(h)
                                                    for h in HOURS} for n in RUNS}, aggregate='mean')
-        r = cv.batch_readout(self.BATCHES, d, LEVELS, tolerance=0.0, cap=6)
+        r = cv.batch_readout(self.BATCHES, d, LEVELS, tolerance=0.0, cap=4)
         self.assertEqual(set(r['batches'][-1]['diagrams']), {'precipitation vs gauge', 'wind vs anemometer'})
         self.assertFalse(r['batches'][-1]['all_converged'])
 
