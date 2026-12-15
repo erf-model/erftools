@@ -143,5 +143,71 @@ class Members(unittest.TestCase):
                 cv.write_member_inputs(base, members, Path(d) / 'm')
 
 
+TRICKY = """amr.n_cell = 64 \\
+             64 \\
+             64
+# erf.pbl_type = YSU
+erf.x = 1 # erf.pbl_type = YSU
+erf.moisture_model = kessler \\
+                     # a continuation that ends in a comment
+erf.fixed_dt = 2.0
+"""
+
+
+def write(base_text, members):
+    d = tempfile.TemporaryDirectory()
+    base = Path(d.name) / 'inputs'
+    base.write_text(base_text)
+    return d, base, Path(d.name) / 'm'
+
+
+class MemberText(unittest.TestCase):
+    def test_continuations_comments_and_commented_keys(self):
+        d, base, out = write(TRICKY, None)
+        with d:
+            p = cv.write_member_inputs(base, {'one': {'amr.n_cell': '32 32 16', 'erf.pbl_type': 'MYNN25', 'erf.moisture_model': 'wsm6'}}, out)['one']
+            text, k = p.read_text(), cv.read_inputs(p)
+        self.assertEqual(text, 'amr.n_cell = 32 32 16\n# erf.pbl_type = YSU\nerf.x = 1 # erf.pbl_type = YSU\nerf.moisture_model = wsm6\n'
+                               'erf.fixed_dt = 2.0\nerf.pbl_type = MYNN25\n')
+        self.assertEqual((k['amr.n_cell'], k['erf.pbl_type'], k['erf.moisture_model'], k['erf.x'], k['erf.fixed_dt']),
+                         ('32 32 16', 'MYNN25', 'wsm6', '1', '2.0'))
+
+    def test_a_list_value_is_written_space_separated(self):
+        d, base, out = write(BASE, None)
+        with d:
+            p = cv.write_member_inputs(base, {'one': {'amr.n_cell': [32, 32, 16], 'erf.fixed_dt': 1.5}}, out)['one']
+            k = cv.read_inputs(p)
+        self.assertEqual((k['amr.n_cell'], k['erf.fixed_dt']), ('32 32 16', '1.5'))
+
+    def test_a_member_name_that_leaves_the_folder_is_refused(self):
+        for name in ('../escape', 'a/b', '.hidden', '..', ''):
+            d, base, out = write(BASE, None)
+            with d:
+                with self.assertRaises(cv.ConvergenceError) as cm:
+                    cv.write_member_inputs(base, {name: {'erf.pbl_type': 'YSU'}}, out)
+                self.assertEqual(cm.exception.code, 'bad_member_name', name)
+                self.assertFalse((out.parent / 'escape').exists())
+
+    def test_a_base_that_sets_a_replaced_key_twice_is_refused(self):
+        d, base, out = write(BASE + 'erf.moisture_model = sam\n', None)
+        with d:
+            with self.assertRaises(cv.ConvergenceError) as cm:
+                cv.write_member_inputs(base, {'one': {'erf.moisture_model': 'wsm6'}}, out)
+            self.assertEqual(cm.exception.code, 'duplicate_key')
+            self.assertFalse(out.exists())
+
+
+class Case(unittest.TestCase):
+    def test_values_that_differ_only_in_case_are_one_level(self):
+        axes, _, levels = cv.ensemble_axes({'r1': keys('Kessler', 'YSU'), 'r2': keys('kessler', 'YSU')})
+        self.assertNotIn('microphysics', axes)
+
+    def test_mixed_case_falls_in_one_partition(self):
+        runs = {'r1': keys('Kessler', 'YSU'), 'r2': keys('kessler', 'MYNN25'), 'r3': keys('wsm6', 'YSU'), 'r4': keys('WSM6', 'MYNN25')}
+        axes, _, levels = cv.ensemble_axes(runs)
+        self.assertEqual(set(axes), {'microphysics', 'boundary_layer'})
+        self.assertEqual({lv['microphysics'] for lv in levels.values()}, {'kessler', 'wsm6'})
+
+
 if __name__ == '__main__':
     unittest.main()
