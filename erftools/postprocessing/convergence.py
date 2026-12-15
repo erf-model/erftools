@@ -11,6 +11,8 @@ station times. The tolerance and cap have no default.
 
 For ERF ensembles, ensemble_axes reads the axes and each run's levels from its inputs keys (read_inputs), naming the microphysics, boundary-layer
 and land axes; factorial_members and write_member_inputs lay out the members of a microphysics and boundary-layer ensemble as inputs files.
+The two halves share a module because they describe one ensemble: the members written here are read back by ensemble_axes for the levels
+batch_readout needs. The generic half imports nothing ERF-specific; the ERF half imports erftools.inputs and erftools.erfparms only when called.
 """
 import math
 from pathlib import Path
@@ -99,8 +101,8 @@ UNSET = '<unset>'
 
 def read_inputs(path):
     """{key: value} of an ERF inputs file, read with ERF's own parser (erftools.inputs); a list value is joined with single spaces."""
-    from erftools.inputs import ERFInputs
-    pp = ERFInputs.parse_input(None, path)
+    from erftools.inputs import parse_input
+    pp = parse_input(path)
     return {k: ' '.join(v) if isinstance(v, list) else v for k, v in pp.items()}
 
 
@@ -234,9 +236,7 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap):
             raise ConvergenceError('bad_aggregate', f"{name}: aggregate must be 'sum' or 'mean'")
     members, out, history = [], [], []
     stop = None
-    for b, added in enumerate(batches, start=1):
-        if b > cap:
-            break
+    for b, added in enumerate(batches, start=1):                        # the loop ends at the cap below
         duplicates = [r for r in added if r in members]
         fresh = list(dict.fromkeys(r for r in added if r not in members))
         if not fresh:

@@ -52,6 +52,46 @@ def to_datetime(dt):
     return parser.parse(dt)
 
 
+def parse_input(fpath):
+    """{key: value or [values]} of an ERF inputs file: comments stripped, a line ending in a backslash continued on the next."""
+    pp = {}
+    with open(fpath,'r') as f:
+        prevline = ''
+        for line in f:
+            line = line.strip()
+
+            # strip comments
+            try:
+                trailingcomment = line.index('#')
+            except ValueError:
+                pass
+            else:
+                line = line[:trailingcomment].rstrip()
+            if line == '':
+                continue
+
+            # allow multiline
+            if line.endswith('\\'):
+                prevline += ' ' + line
+                continue
+            elif prevline != '':
+                line = prevline + ' ' + line
+                prevline = ''
+
+            # finally parse
+            split = line.split('=')
+            key = split[0].rstrip()
+            val = split[1].lstrip()
+            vals = val.split()
+            if len(vals) == 1:
+                val = vals[0]
+                val = val.strip('"').strip("'")
+                pp[key] = val
+            else:
+                pp[key] = vals
+    return pp
+
+
 class ERFInputs(object):
     """Input data container with validation and output"""
 
@@ -94,42 +134,7 @@ class ERFInputs(object):
         self.validate()
 
     def parse_input(self,fpath):
-        pp = {}
-        with open(fpath,'r') as f:
-            prevline = ''
-            for line in f:
-                line = line.strip()
-
-                # strip comments
-                try:
-                    trailingcomment = line.index('#')
-                except ValueError:
-                    pass
-                else:
-                    line = line[:trailingcomment].rstrip()
-                if line == '':
-                    continue
-
-                # allow multiline
-                if line.endswith('\\'):
-                    prevline += ' ' + line
-                    continue
-                elif prevline != '':
-                    line = prevline + ' ' + line
-                    prevline = ''
-
-                # finally parse
-                split = line.split('=')
-                key = split[0].rstrip()
-                val = split[1].lstrip()
-                vals = val.split()
-                if len(vals) == 1:
-                    val = vals[0]
-                    val = val.strip('"').strip("'")
-                    pp[key] = val
-                else:
-                    pp[key] = vals
-        return pp
+        return parse_input(fpath)
 
     def read_bcs(self,ppdata):
         if not self.geometry.is_periodic[0]:
