@@ -71,9 +71,33 @@ PLAUSIBLE = {'temp': (180.0, 340.0), 'temperature_2m': (180.0, 340.0),
              # an accumulation can sit a hair below zero from interpolation or round-off: that is kept, not a hole in the series
              'precip_total_accum': (-1e-6, None), 'precip_accum': (-1e-6, None), 'rain_accum': (-1e-6, None)}
 MOSTLY = 0.5              # a column with more than this share masked is flagged
+
+
+def bounds_text(lo, hi):
+    """A physical range in words: '180..340', 'at least 0', 'at most 100', or None for no range."""
+    if lo is not None and hi is not None:
+        return f'{lo:g}..{hi:g}'
+    if lo is not None:
+        return f'at least {lo:g}'
+    if hi is not None:
+        return f'at most {hi:g}'
+    return None
+
+
+def outside_text(lo, hi):
+    """How a value fails the range: 'outside 180..340', 'below 0', 'above 100', or None for no range."""
+    if lo is not None and hi is not None:
+        return f'outside {lo:g}..{hi:g}'
+    if lo is not None:
+        return f'below {lo:g}'
+    if hi is not None:
+        return f'above {hi:g}'
+    return None
+
+
 MASKING = (f'Masked as missing: ERF\'s fill value {MISSING:g} (and values within {FILL_BAND:g} of it, where the station sampler mixed it '
            'with valid cells), and values outside each field\'s physical range ('
-           + '; '.join(f"{k} {'' if lo is None else f'{lo:g}'}..{'' if hi is None else f'{hi:g}'}" for k, (lo, hi) in PLAUSIBLE.items())
+           + '; '.join(f'{k} {bounds_text(lo, hi)}' for k, (lo, hi) in PLAUSIBLE.items())
            + '). A wrong value that looks physical, such as a uniformly cold 2 m temperature, is not detected.')
 ARM_KINDS = {'accum_nrt': 'interval', 'pluvio_bucket_nrt': 'sample', 'tbrg_precip_total_corr': 'interval'}
 
@@ -84,7 +108,10 @@ def sha256(path):
 
 def read_station(path):
     """An ERF station file: its station name, times (s since the epoch, from the UTC column) and columns keyed by (field, height
-    above terrain in m; None for a 2-D field). A column ERF marks NOT AVAILABLE is left out."""
+    above terrain in m; None for a 2-D field). A column ERF marks NOT AVAILABLE is left out.
+
+    Values that are ERF's fill (within FILL_BAND of MISSING) or outside the field's PLAUSIBLE range are set to NaN, and counted in
+    'masked': {(field, height): {'fill', 'out_of_range', 'n'}}."""
     lines = Path(path).read_text().splitlines()
     head = [line for line in lines if line.startswith('#')]
     if not any(line.startswith('# format: erf-station-v1') for line in head):
@@ -153,7 +180,8 @@ def _refuse_implausible(station, keys):
         m = station.get('masked', {}).get(key)
         if m and m['out_of_range']:
             lo, hi = PLAUSIBLE[key[0]]
-            raise ValueError(f"{key[0]}: all {m['n']} values are fill or outside its physical range {lo}..{hi} ({m['out_of_range']} outside); "
+            raise ValueError(f"{key[0]}: all {m['n']} values are fill or {outside_text(lo, hi)}, its physical range "
+                             f"({m['out_of_range']} out of range); "
                              'it is not replaced by another field: check the ERF output')
 
 
@@ -173,8 +201,9 @@ def mostly_masked(counts):
     for f, c in counts.items():
         k = c['fill'] + c['out_of_range']
         if c['n'] and k > MOSTLY * c['n']:
-            lo, hi = PLAUSIBLE.get(f, (None, None))
-            out.append(f"WARNING: {f}: {k} of {c['n']} values masked ({c['fill']} fill, {c['out_of_range']} outside {lo}..{hi}); "
+            why = outside_text(*PLAUSIBLE.get(f, (None, None)))
+            parts = f"{c['fill']} fill, {c['out_of_range']} {why}" if why else f"{c['fill']} fill; {f} has no physical range set"
+            out.append(f"WARNING: {f}: {k} of {c['n']} values masked ({parts}); "
                        'the series is mostly missing and was not replaced by another field: check the ERF output')
     return out
 
