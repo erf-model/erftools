@@ -37,6 +37,14 @@ class Continuation(unittest.TestCase):
     def test_a_backslash_inside_a_comment_does_not_continue(self):
         self.assertEqual(parse('erf.y = 2  # a path C:\\\nerf.z = 3\n'), {'erf.y': '2', 'erf.z': '3'})
 
+    def test_a_backslash_inside_a_comment_before_a_value_line_is_an_error(self):
+        with self.assertRaises(ValueError):
+            parse('a = 1  # note \\\n    2\n')
+
+    def test_a_blank_line_ends_a_continuation(self):
+        with self.assertRaises(ValueError):
+            parse('a = 1 \\\n\n    2\n')
+
     def test_a_backslash_before_a_comment_does_not_continue(self):
         with self.assertRaises(ValueError) as cm:
             parse('geometry.prob_lo = 0 0 \\  # note\n                   0\n')
@@ -61,6 +69,9 @@ class Definitions(unittest.TestCase):
 
     def test_a_quoted_value_with_spaces_is_one_value(self):
         self.assertEqual(parse('erf.title = "a b"\n'), {'erf.title': 'a b'})
+
+    def test_a_hash_inside_quotes_is_not_a_comment(self):
+        self.assertEqual(parse('erf.title = "run # 3"  # a comment\n'), {'erf.title': 'run # 3'})
 
 
 class Unchanged(unittest.TestCase):
