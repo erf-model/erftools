@@ -81,6 +81,19 @@ class Sidecar(Base):
         self.assertIn('WARNING', rec['title'])
         self.assertEqual(rec['stats']['n'], 5)
 
+    def test_a_column_mostly_fill_is_flagged_too(self):
+        rec = pl.station_series(self.station({'temp': lambda i: 275.0, 'temperature_2m': with_rows(-998.67, range(8), 270.0)}), [self.met],
+                                'temperature', outdir=self.d)
+        self.assertEqual(rec['model_field'], 'temperature_2m')
+        self.assertTrue(rec['caveats'][0].startswith('WARNING: temperature_2m: 8 of 13 values masked (8 fill, 0 outside'))
+
+    def test_a_mostly_masked_taylor_point_is_flagged_in_the_title(self):
+        met_file(self.met, [1.0 + 0.1 * m for m in range(61)], [4.0] * 61)
+        bad = self.station({'temperature_2m': lambda i: 120.0 if i < 8 else 270.0 + 0.5 * i})
+        rec = pl.taylor([(bad, [self.met], 'temperature')], outdir=self.d)
+        self.assertIn('WARNING: temperature_2m: 8 of 13 values masked', rec['title'])
+        self.assertEqual(len(rec['points'][0]['warnings']), 1)
+
     def test_a_column_entirely_out_of_range_is_refused_not_replaced(self):
         with self.assertRaises(ValueError) as cm:
             pl.station_series(self.station({'temp': lambda i: 275.0, 'temperature_2m': lambda i: 120.0}), [self.met], 'temperature',
