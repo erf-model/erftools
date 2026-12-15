@@ -158,6 +158,41 @@ class Readout(unittest.TestCase):
         r = cv.batch_readout(self.BATCHES, d, LEVELS, tolerance=0.0, cap=4)
         self.assertEqual(set(r['batches'][-1]['diagrams']), {'precipitation vs gauge', 'wind vs anemometer'})
         self.assertFalse(r['batches'][-1]['all_converged'])
+        moved = {n: x['moved_max'] for n, x in r['batches'][-1]['diagrams'].items()}
+        self.assertNotAlmostEqual(*moved.values(), places=6)
+        self.assertEqual(r['stop']['slowest'], max(moved, key=moved.get))      # the one that moved most last
+
+    def test_one_settled_diagram_does_not_stop_it_and_the_other_is_the_slowest(self):
+        d = diagrams()
+        d['still vs gauge'] = dict(obs=obs(), series={n: run() for n in RUNS}, aggregate='mean')     # every run the same: no point ever moves
+        r = cv.batch_readout(self.BATCHES, d, LEVELS, tolerance=1e-6, cap=4)    # r of 1 - eps puts identical points 1e-8 apart
+        last = r['batches'][-1]
+        self.assertTrue(last['diagrams']['still vs gauge']['converged'])
+        self.assertFalse(last['diagrams']['precipitation vs gauge']['converged'])
+        self.assertFalse(last['all_converged'])
+        self.assertEqual((r['stop']['reason'], r['stop']['slowest']), ('no more runs', 'precipitation vs gauge'))
+
+    def test_the_axis_that_sets_the_amount_is_the_leading_axis(self):
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.1, cap=4)
+        self.assertEqual(r['batches'][-1]['diagrams']['precipitation vs gauge']['leading_axis'], 'scheme')
+
+    def test_one_common_time_is_refused(self):
+        with self.assertRaises(cv.ConvergenceError) as cm:
+            cv.ensemble_points(RUNS, {0: 1.0, 100: 2.0}, LEVELS, list(RUNS))
+        self.assertEqual(cm.exception.code, 'no_common_times')
+
+
+class Plane(unittest.TestCase):
+    def test_an_uncorrelated_series_sits_on_the_y_axis_at_its_ratio(self):
+        t = [2 * math.pi * i / 48 for i in range(48)]
+        p = cv.taylor_point([3 * math.cos(x) for x in t], [math.sin(x) for x in t])
+        self.assertAlmostEqual(p['correlation'], 0.0, places=9)
+        self.assertAlmostEqual(p['x'], 0.0, places=9)
+        self.assertAlmostEqual(p['y'], 3.0, places=9)
+
+    def test_the_point_is_at_its_ratio_from_the_origin(self):
+        p = cv.taylor_point([v + 0.3 * math.cos(h) for h, v in obs().items()], list(obs().values()))
+        self.assertAlmostEqual(math.hypot(p['x'], p['y']), p['std_ratio'], places=9)
 
 
 if __name__ == '__main__':
