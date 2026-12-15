@@ -1,0 +1,156 @@
+"""Tests of erftools.postprocessing.convergence on synthetic ensembles: Taylor points of the ensemble mean and of each axis level, their
+movement as batches of runs are added, the spread shares by axis, and the convergence test.
+
+TDD: written before the module.
+
+    python tests/postprocessing/test_convergence.py
+"""
+import math
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
+from erftools.postprocessing import convergence as cv  # noqa: E402
+
+HOURS = list(range(24))
+
+
+def obs():
+    return {h: 1.0 + 0.5 * math.sin(h / 2) for h in HOURS}
+
+
+def run(scale=1.0, phase=0.0):
+    return {h: scale * (1.0 + 0.5 * math.sin((h + phase) / 2)) for h in HOURS}
+
+
+SCHEMES = {'a': 0.8, 'b': 1.2, 'c': 1.0}
+RUNS = {f'{s}_{p}': run(SCHEMES[s], 0.5 if p == 'y' else 0.0) for s in SCHEMES for p in ('x', 'y')}
+LEVELS = {name: {'scheme': name.split('_')[0], 'boundary_layer': name.split('_')[1]} for name in RUNS}
+
+
+def diagrams(series=None):
+    return {'precipitation vs gauge': dict(obs=obs(), series=series or RUNS, aggregate='sum')}
+
+
+class Points(unittest.TestCase):
+    def test_a_run_identical_to_the_observations_sits_at_the_reference(self):
+        p = cv.taylor_point(list(obs().values()), list(obs().values()))
+        self.assertAlmostEqual(p['correlation'], 1.0)
+        self.assertAlmostEqual(p['std_ratio'], 1.0)
+        self.assertAlmostEqual(p['x'], 1.0)
+        self.assertAlmostEqual(p['y'], 0.0, places=6)
+
+    def test_the_point_is_placed_by_its_correlation_and_ratio(self):
+        model = [2 * v for v in obs().values()]
+        p = cv.taylor_point(model, list(obs().values()))
+        self.assertAlmostEqual(p['x'], 2.0, places=6)
+
+    def test_points_for_the_mean_and_each_level(self):
+        pts, n = cv.ensemble_points(RUNS, obs(), LEVELS, list(RUNS))
+        self.assertEqual(n, 24)
+        self.assertEqual(set(pts), {'ensemble mean', 'scheme=a', 'scheme=b', 'scheme=c', 'boundary_layer=x', 'boundary_layer=y'})
+
+    def test_only_common_times_are_used(self):
+        o = obs()
+        for h in (3, 4, 5):
+            del o[h]
+        _, n = cv.ensemble_points(RUNS, o, LEVELS, list(RUNS))
+        self.assertEqual(n, 21)
+
+    def test_no_common_time_is_refused(self):
+        with self.assertRaises(cv.ConvergenceError) as cm:
+            cv.ensemble_points(RUNS, {100: 1.0, 101: 2.0}, LEVELS, list(RUNS))
+        self.assertEqual(cm.exception.code, 'no_common_times')
+
+
+class Shares(unittest.TestCase):
+    def test_the_axis_that_sets_the_amount_leads(self):
+        totals = {n: sum(s.values()) for n, s in RUNS.items()}
+        shares = cv.spread_shares(totals, LEVELS)
+        self.assertEqual(max(shares, key=shares.get), 'scheme')
+        self.assertAlmostEqual(sum(shares.values()), 1.0, places=6)      # a balanced design with no interaction
+
+
+class Movement(unittest.TestCase):
+    def test_the_largest_shift_of_a_shared_point_and_the_new_points(self):
+        before = {'ensemble mean': dict(x=1.0, y=0.0), 'scheme=a': dict(x=0.5, y=0.5)}
+        after = {'ensemble mean': dict(x=1.0, y=0.1), 'scheme=a': dict(x=0.5, y=0.2), 'scheme=b': dict(x=1.2, y=0.1)}
+        moved, label, new = cv.movement(before, after)
+        self.assertAlmostEqual(moved, 0.3)
+        self.assertEqual(label, 'scheme=a')
+        self.assertEqual(new, ['scheme=b'])
+
+
+def entry(moved, new=(), changed=False):
+    return dict(moved_max=moved, new_points=list(new), leading_axis_changed=changed)
+
+
+class Settled(unittest.TestCase):
+    def test_two_clean_batches_settle(self):
+        self.assertTrue(cv.settled([entry(None), entry(0.01), entry(0.01)], 2, 0.05))
+
+    def test_each_condition_blocks(self):
+        for later in ([entry(0.01, new=['x']), entry(0.01)], [entry(0.01), entry(0.01, new=['x'])],
+                      [entry(0.01, changed=True), entry(0.01)], [entry(0.01), entry(0.01, changed=True)],
+                      [entry(0.05), entry(0.01)], [entry(0.01), entry(0.05)]):
+            self.assertFalse(cv.settled([entry(None)] + later, 2, 0.05), later)
+
+    def test_the_first_two_batches_never_settle(self):
+        self.assertFalse(cv.settled([entry(None), entry(0.0)], 1, 0.05))
+
+
+class Readout(unittest.TestCase):
+    BATCHES = [['a_x', 'b_y', 'c_x'], ['a_y', 'b_x'], ['c_y']]
+
+    def test_one_entry_per_batch_and_diagram_with_movement_after_the_first(self):
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.05, cap=6)
+        self.assertEqual([b['n_runs'] for b in r['batches']], [3, 5, 6])
+        d = r['batches'][0]['diagrams']['precipitation vs gauge']
+        self.assertIsNone(d['moved_max'])
+        self.assertIsNotNone(r['batches'][1]['diagrams']['precipitation vs gauge']['moved_max'])
+
+    def test_a_generous_tolerance_converges_at_the_third_batch(self):
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=10.0, cap=6)
+        self.assertEqual((r['stop']['reason'], r['stop']['batch']), ('converged', 3))
+
+    def test_the_cap_stops_it(self):
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.0, cap=2)
+        self.assertEqual((r['stop']['reason'], r['stop']['batch']), ('cap', 2))
+
+    def test_running_out_of_runs_stops_it(self):
+        r = cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=0.0, cap=6)
+        self.assertEqual(r['stop']['reason'], 'no more runs')
+        self.assertEqual(r['stop']['slowest'], 'precipitation vs gauge')
+
+    def test_a_batch_that_adds_no_new_run_is_refused(self):
+        for batches in ([['a_x', 'b_y', 'c_x'], ['a_x']], [['a_x', 'b_y', 'c_x'], []]):
+            with self.assertRaises(cv.ConvergenceError) as cm:
+                cv.batch_readout(batches, diagrams(), LEVELS, tolerance=0.05, cap=6)
+            self.assertEqual(cm.exception.code, 'no_new_run')
+
+    def test_a_run_with_no_series_is_refused(self):
+        with self.assertRaises(cv.ConvergenceError) as cm:
+            cv.batch_readout([['a_x', 'zz']], diagrams(), LEVELS, tolerance=0.05, cap=6)
+        self.assertEqual(cm.exception.code, 'missing_run')
+
+    def test_the_tolerance_and_cap_are_required_and_checked(self):
+        with self.assertRaises(TypeError):
+            cv.batch_readout(self.BATCHES, diagrams(), LEVELS)
+        for tol, cap, code in ((-0.1, 6, 'bad_tolerance'), (0.05, 0, 'bad_cap')):
+            with self.assertRaises(cv.ConvergenceError) as cm:
+                cv.batch_readout(self.BATCHES, diagrams(), LEVELS, tolerance=tol, cap=cap)
+            self.assertEqual(cm.exception.code, code)
+
+    def test_several_diagrams_must_all_settle(self):
+        d = diagrams()
+        d['wind vs anemometer'] = dict(obs={h: 2.0 + math.sin(h / 3) for h in HOURS},
+                                       series={n: {h: 2.0 + math.sin(h / 3) + (0.5 if n.endswith('y') else 0) * math.cos(h)
+                                                   for h in HOURS} for n in RUNS}, aggregate='mean')
+        r = cv.batch_readout(self.BATCHES, d, LEVELS, tolerance=0.0, cap=6)
+        self.assertEqual(set(r['batches'][-1]['diagrams']), {'precipitation vs gauge', 'wind vs anemometer'})
+        self.assertFalse(r['batches'][-1]['all_converged'])
+
+
+if __name__ == '__main__':
+    unittest.main()
