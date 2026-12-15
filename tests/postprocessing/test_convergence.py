@@ -11,7 +11,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
-from erftools.postprocessing import convergence as cv  # noqa: E402
+from erftools.postprocessing import convergence as cv
 
 HOURS = list(range(24))
 
