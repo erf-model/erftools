@@ -1,0 +1,80 @@
+"""Tests of erftools.inputs.parse_input against AMReX ParmParse's rules for ERF inputs files: a backslash continues a definition only as the
+last character of a line, a comment-only line inside a continuation is skipped, a definition runs until the next `key =`, and a value on a new
+line without a backslash is an error.
+
+TDD: written before the fix.
+
+    python tests/test_parse_input.py
+"""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+from erftools import inputs
+
+
+def parse(text):
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / 'inputs'
+        p.write_text(text)
+        return inputs.parse_input(p)
+
+
+class Continuation(unittest.TestCase):
+    def test_a_continued_definition_has_a_clean_key_and_no_backslashes(self):
+        self.assertEqual(parse('amr.n_cell = 64 \\\n             64 \\\n             64\nerf.x = 1\n'),
+                         {'amr.n_cell': ['64', '64', '64'], 'erf.x': '1'})
+
+    def test_a_comment_line_inside_a_continuation_is_skipped(self):
+        self.assertEqual(parse('a = 1 \\\n    # a note\n    2\nb = 3\n'), {'a': ['1', '2'], 'b': '3'})
+
+    def test_a_comment_line_after_a_continuation_does_not_swallow_the_next_definition(self):
+        self.assertEqual(parse('erf.moisture_model = kessler \\\n    # a note\nerf.x = 1\n'), {'erf.moisture_model': 'kessler', 'erf.x': '1'})
+
+    def test_a_backslash_inside_a_comment_does_not_continue(self):
+        self.assertEqual(parse('erf.y = 2  # a path C:\\\nerf.z = 3\n'), {'erf.y': '2', 'erf.z': '3'})
+
+    def test_a_backslash_before_a_comment_does_not_continue(self):
+        with self.assertRaises(ValueError) as cm:
+            parse('geometry.prob_lo = 0 0 \\  # note\n                   0\n')
+        self.assertIn('geometry.prob_lo', str(cm.exception))
+
+    def test_a_value_on_a_new_line_without_a_backslash_is_an_error(self):
+        with self.assertRaises(ValueError) as cm:
+            parse('amr.n_cell = 64 64\n  64\n')
+        self.assertIn('amr.n_cell', str(cm.exception))
+        self.assertIn('\\', str(cm.exception))
+
+    def test_crlf_line_ends(self):
+        self.assertEqual(parse('a = 1 \\\r\n 2\r\nb = 3\r\n'), {'a': ['1', '2'], 'b': '3'})
+
+
+class Definitions(unittest.TestCase):
+    def test_two_definitions_on_one_line(self):
+        self.assertEqual(parse('a = 1 b = 2 3\n'), {'a': '1', 'b': ['2', '3']})
+
+    def test_no_spaces_around_the_equals_sign(self):
+        self.assertEqual(parse('a=1\nb =2 3\n'), {'a': '1', 'b': ['2', '3']})
+
+    def test_a_quoted_value_with_spaces_is_one_value(self):
+        self.assertEqual(parse('erf.title = "a b"\n'), {'erf.title': 'a b'})
+
+
+class Unchanged(unittest.TestCase):
+    """What parse_input did right before the fix, kept."""
+    def test_comments_quotes_lists_and_the_last_definition(self):
+        self.assertEqual(parse("# header\nerf.plot_file_1 = 'plt'  # name\namr.n_cell = 32 32 16\nerf.fixed_dt = 1.0\nerf.fixed_dt = 2.0\n"),
+                         {'erf.plot_file_1': 'plt', 'amr.n_cell': ['32', '32', '16'], 'erf.fixed_dt': '2.0'})
+
+    def test_the_method_agrees(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'inputs'
+            p.write_text('amr.n_cell = 64 \\\n 64 \\\n 64\n')
+            self.assertEqual(inputs.ERFInputs.__new__(inputs.ERFInputs).parse_input(p), inputs.parse_input(p))
+
+
+if __name__ == '__main__':
+    unittest.main()
