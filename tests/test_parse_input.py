@@ -1,6 +1,6 @@
 """Tests of erftools.inputs.parse_input against AMReX ParmParse's rules for ERF inputs files: a backslash continues a definition only as the
-last character of a line, a comment-only line inside a continuation is skipped, a definition runs until the next `key =`, and a value on a new
-line without a backslash is an error.
+last character of a line, a line ending in a comment continues too (the comment's line break is not counted), a definition runs until the
+next `key =`, and any other value on a new line is an error.
 
 TDD: written before the fix.
 
@@ -37,18 +37,30 @@ class Continuation(unittest.TestCase):
     def test_a_backslash_inside_a_comment_does_not_continue(self):
         self.assertEqual(parse('erf.y = 2  # a path C:\\\nerf.z = 3\n'), {'erf.y': '2', 'erf.z': '3'})
 
-    def test_a_backslash_inside_a_comment_before_a_value_line_is_an_error(self):
+    def test_a_line_ending_in_a_comment_continues_on_the_next(self):
+        # AMReX's eat_garbage consumes a comment's line break without counting it; ERF runs this file with n_cell = 576 1 600
+        self.assertEqual(parse('amr.n_cell = 576 1   # the third value is on the next line\n600\n'), {'amr.n_cell': ['576', '1', '600']})
+
+    def test_a_backslash_inside_that_comment_changes_nothing(self):
+        self.assertEqual(parse('a = 1  # note \\\n    2\n'), {'a': ['1', '2']})
+
+    def test_a_comment_only_line_does_not_undo_the_line_break_before_it(self):
         with self.assertRaises(ValueError):
-            parse('a = 1  # note \\\n    2\n')
+            parse('a = 1\n# note\n2\n')
+
+    def test_a_blank_line_after_a_comment_breaks(self):
+        with self.assertRaises(ValueError):
+            parse('a = 1  # note\n\n2\n')
 
     def test_a_blank_line_ends_a_continuation(self):
         with self.assertRaises(ValueError):
             parse('a = 1 \\\n\n    2\n')
 
-    def test_a_backslash_before_a_comment_does_not_continue(self):
+    def test_a_backslash_before_a_comment_is_a_stray_backslash(self):
         with self.assertRaises(ValueError) as cm:
             parse('geometry.prob_lo = 0 0 \\  # note\n                   0\n')
         self.assertIn('geometry.prob_lo', str(cm.exception))
+        self.assertIn('last character', str(cm.exception))
 
     def test_a_value_on_a_new_line_without_a_backslash_is_an_error(self):
         with self.assertRaises(ValueError) as cm:
