@@ -51,6 +51,16 @@ class Range(Base):
                 self.assertEqual(st['masked'][(field, 10)], {'fill': 0, 'out_of_range': 1, 'n': 13})
                 self.assertTrue(np.isnan(st['columns'][(field, 10)][6]))
 
+    def test_round_off_below_zero_in_an_accumulation_is_kept(self):
+        for field in ('precip_accum', 'rain_accum', 'precip_total_accum'):
+            with self.subTest(field=field):
+                st = pl.read_station(self.station({field: with_rows(-1e-9, (0, 1), 0.0)}))
+                key = next(k for k in st['masked'] if k[0] == field)
+                self.assertEqual(st['masked'][key]['out_of_range'], 0)
+                self.assertFalse(np.isnan(st['columns'][key]).any())
+        st = pl.read_station(self.station({'precip_accum': with_rows(-1e-3, (0,), 0.0)}))
+        self.assertEqual(st['masked'][('precip_accum', 10)]['out_of_range'], 1)        # beyond round-off is still masked
+
     def test_a_field_with_no_range_is_left_alone(self):
         st = pl.read_station(self.station({'theta': with_rows(5000.0, (6,), 300.0)}))
         self.assertEqual(st['masked'][('theta', 10)], {'fill': 0, 'out_of_range': 0, 'n': 13})
