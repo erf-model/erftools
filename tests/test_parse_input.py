@@ -62,6 +62,10 @@ class Continuation(unittest.TestCase):
         self.assertIn('geometry.prob_lo', str(cm.exception))
         self.assertIn('last character', str(cm.exception))
 
+    def test_a_backslash_right_before_a_comment_is_a_stray_backslash_too(self):
+        with self.assertRaises(ValueError):
+            parse('geometry.prob_lo = 0 0 \\# note\n0\n')
+
     def test_a_value_on_a_new_line_without_a_backslash_is_an_error(self):
         with self.assertRaises(ValueError) as cm:
             parse('amr.n_cell = 64 64\n  64\n')

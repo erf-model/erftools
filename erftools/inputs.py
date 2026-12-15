@@ -88,7 +88,8 @@ def _split_tokens(code):
 def parse_input(fpath):
     """{key: value or [values]} of an ERF inputs file, read by AMReX ParmParse's rules:
 
-    - '#' starts a comment that runs to the end of the line (outside double quotes);
+    - '#' starts a comment that runs to the end of the line (outside double quotes). AMReX starts one only between tokens, so it reads
+      `1#x` as one value; this parser, like erftools before it, cuts at the '#';
     - a backslash continues a definition onto the next line only as the line's last character; a backslash anywhere else is an error;
     - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
       line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
