@@ -130,7 +130,7 @@ class Members(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d) / 'inputs'
             base.write_text(BASE)
-            paths = cv.write_member_inputs(base, cv.factorial_members({'erf.land_surface_model': ['MM5', 'NOAHMP']}), Path(d) / 'm')
+            paths = cv.write_member_inputs(base, cv.factorial_members({'erf.land_surface_model': ['None', 'NOAHMP']}), Path(d) / 'm')
             self.assertEqual(cv.read_inputs(paths['noahmp'])['erf.land_surface_model'], 'NOAHMP')
 
     def test_an_existing_member_file_is_not_overwritten(self):
