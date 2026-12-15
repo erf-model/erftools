@@ -68,7 +68,8 @@ FILL_BAND = 2.0           # the station sampler interpolates between cells, so a
 PLAUSIBLE = {'temp': (180.0, 340.0), 'temperature_2m': (180.0, 340.0),
              'wind_speed': (0.0, 100.0), 'magvel': (0.0, 100.0),
              'u_east': (-100.0, 100.0), 'v_north': (-100.0, 100.0), 'x_velocity': (-100.0, 100.0), 'y_velocity': (-100.0, 100.0),
-             'precip_total_accum': (0.0, None), 'precip_accum': (0.0, None), 'rain_accum': (0.0, None)}
+             # an accumulation can sit a hair below zero from interpolation or round-off: that is kept, not a hole in the series
+             'precip_total_accum': (-1e-6, None), 'precip_accum': (-1e-6, None), 'rain_accum': (-1e-6, None)}
 MOSTLY = 0.5              # a column with more than this share masked is flagged
 MASKING = (f'Masked as missing: ERF\'s fill value {MISSING:g} (and values within {FILL_BAND:g} of it, where the station sampler mixed it '
            'with valid cells), and values outside each field\'s physical range ('
