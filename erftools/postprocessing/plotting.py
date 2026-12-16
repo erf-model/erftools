@@ -139,7 +139,7 @@ def read_station(path):
     cols = {k: np.array([float(r[i]) for r in rows]) for k, i in index.items()}
     masked = {}
     for key, values in cols.items():
-        fill = np.abs(values - MISSING) < FILL_BAND
+        fill = np.abs(values - MISSING) <= FILL_BAND
         lo, hi = PLAUSIBLE.get(key[0], (None, None))
         out = np.zeros(len(values), bool)
         if lo is not None:
@@ -180,8 +180,8 @@ def _refuse_implausible(station, keys):
         m = station.get('masked', {}).get(key)
         if m and m['out_of_range']:
             lo, hi = PLAUSIBLE[key[0]]
-            raise ValueError(f"{key[0]}: all {m['n']} values are fill or {outside_text(lo, hi)}, its physical range "
-                             f"({m['out_of_range']} out of range); "
+            raise ValueError(f"{key[0]}: all {m['n']} values are fill or outside its physical range ({bounds_text(lo, hi)}): "
+                             f"{m['out_of_range']} {outside_text(lo, hi)}; "
                              'it is not replaced by another field: check the ERF output')
 
 
