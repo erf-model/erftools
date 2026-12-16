@@ -16,6 +16,7 @@ import xarray as xr
 
 from . import hrrr_land as HL
 from . import terrain_remap as TR
+from ..preparation import note_choice, prep_step
 
 # global attributes read with error_handler (abort if absent), NRL:43-95 and :159-166;
 # GRID_ID may also be spelled grid_id (NRL:69-73); ISLAKE is optional (NRL:78-82)
@@ -37,6 +38,8 @@ def _2d(inp, name):
     return a[0] if a.ndim == 3 else a
 
 
+@prep_step("noahmp_land_state", choices={"snow method": "snow_method", "soil fallback": "soil_fallback",
+                                         "soil layers": "dzs", "interpolation": None})
 def add_noahmp_land_state(inp, geo, land, date=None, grid_id=1, dzs=HL.NOAHMP_DZS,
                           lapse_rate=TR.STD_LAPSE, adjust_tsk=False, adjust_soil_temp=False,
                           soil_fallback=None, snow_method='interp', dtype=np.float32, **snow_kw):
@@ -60,6 +63,7 @@ def add_noahmp_land_state(inp, geo, land, date=None, grid_id=1, dzs=HL.NOAHMP_DZ
       TSLB. Both as WRF real.exe adjust_soil_temp_new (per WRF documentation, not verified
       against source here).
     snow_method='elevation': see hrrr_land.snow_from_hrrr."""
+    note_choice("interpolation", "land-only, from HRRR's grid (snow by snow method)", by="default")
     if date is None:
         date = pd.to_datetime(str(inp.attrs['SIMULATION_START_DATE']).replace('_', ' '))
     inp = TR.add_geogrid_land_fields(inp, geo, date, lsm_fields=True, dtype=dtype)

@@ -10,6 +10,7 @@ from . import filters, methods, wps_engine
 from .dataset import open_source
 from .grid import GridSpec, ModelGrid
 from .presets import DATA_ROOT, LANDUSE_TABLE
+from ..preparation import note_choice, note_source, prep_step
 
 F = np.float32
 WPS_FILTERS = ("smth_desmth_special", "smth_desmth", "one_two_one")
@@ -42,8 +43,13 @@ def _cat_range(src, spec):
     return src.z0, src.z1
 
 
+@prep_step("erf_geog", choices={"land-use source": "landuse", "interpolation": "preset", "terrain smoothing": "preset"})
 def run(preset, landuse="modis", grid_spec=None, data_root=DATA_ROOT, log=print):
     t0 = time.time()
+    note_choice("interpolation", f"preset {preset.get('name', '?')}: " + " ".join(
+        f"{s['name']}={s.get('interp') or s.get('method') or '?'}" for s in [preset["landuse"][landuse]] + preset["fields"]))
+    hgt = [s.get("filter") for s in preset["fields"] if s.get("filter")]
+    note_choice("terrain smoothing", " ".join(f"{k}={v}" for k, v in hgt[0].items()) if hgt else "none")
     preset = copy.deepcopy(preset)
     gs = grid_spec or GridSpec()
     grid = ModelGrid(gs, method=preset.get("grid", "wps_f32"))
@@ -62,6 +68,7 @@ def run(preset, landuse="modis", grid_spec=None, data_root=DATA_ROOT, log=print)
         ts = time.time()
         name = spec["name"]
         src = _src(spec["source"], data_root)
+        note_source(src.path, sha256=src.index_sha256 or "missing")
         prov.append({"field": name, "source": src.path, "index_sha256": src.index_sha256,
                      "method": spec.get("method"), "interp": spec.get("interp"),
                      "opts": spec.get("opts"), "filter": spec.get("filter")})

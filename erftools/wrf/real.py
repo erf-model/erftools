@@ -5,6 +5,7 @@ from scipy.optimize import root_scalar, minimize_scalar
 
 from ..constants import R_d, Cp_d, Gamma, CONST_GRAV, p_0
 from ..utils import get_lo_faces, get_hi_faces
+from ..preparation import prep_step
 
 
 class RealInit(object):
@@ -303,6 +304,9 @@ def blending_func(eta, etac=0.2):
     return ( B1 + B2*eta + B3*eta**2 + B4*eta**3 ) / B5
 
 
+@prep_step("vertical_levels", choices={"vertical levels": "nlev",
+                                       "vertical stretching": ("dzbot", "dzmax", "dzstretch_s", "dzstretch_u"),
+                                       "model top": "ptop"})
 def get_zlevels_auto(nlev,
                      dzbot=50.,
                      dzmax=1000.,
