@@ -135,6 +135,13 @@ class Tokens(unittest.TestCase):
             self.assertEqual(parse(f'a = {value}\\\nb = 2\n'), {'a': value + '\\', 'b': '2'}, value)
 
 
+    def test_a_backslash_after_a_bracketed_value_with_spaces_continues(self):
+        # AMReX reads `(1 2)` as one token, so the backslash after it joins the lines; this parser splits the value at its spaces
+        for value, vals in (('(1 2)', ['(1', '2)', '3']), ('[1, 2]', ['[1,', '2]', '3']), ('{1 2}', ['{1', '2}', '3']),
+                            ('((1) 2)', ['((1)', '2)', '3']), ('(1)(2)', ['(1)(2)', '3'])):
+            self.assertEqual(parse(f'a = {value}\\\n3\n'), {'a': vals}, value)
+
+
 class Unchanged(unittest.TestCase):
     """What parse_input did right before the fix, kept."""
     def test_comments_quotes_lists_and_the_last_definition(self):
