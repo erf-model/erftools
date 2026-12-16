@@ -120,6 +120,21 @@ class Tokens(unittest.TestCase):
             self.assertEqual(parse(f'a = {value}\\\n2\n'), {'a': vals}, value)
 
 
+    def test_a_hash_touching_a_value_ends_it(self):
+        # unlike AMReX, which reads `1#x` as one value; erftools has always cut at the '#'
+        self.assertEqual(parse('a = 1#x\nb = 2\n'), {'a': '1', 'b': '2'})
+
+    def test_a_backslash_after_a_closing_bracket_mid_line_is_part_of_the_value(self):
+        self.assertEqual(parse('a = (1)\\y\n'), {'a': '(1)\\y'})
+
+    def test_a_value_that_only_ends_in_a_bracket_keeps_its_backslash(self):
+        # AMReX reads `f(1)\` as one token, as it reads `1\`: a value on the next line is an error
+        for value in ('f(1)', 'a[1]', 'x{1}'):
+            with self.assertRaises(ValueError, msg=value):
+                parse(f'a = {value}\\\n2\n')
+            self.assertEqual(parse(f'a = {value}\\\nb = 2\n'), {'a': value + '\\', 'b': '2'}, value)
+
+
 class Unchanged(unittest.TestCase):
     """What parse_input did right before the fix, kept."""
     def test_comments_quotes_lists_and_the_last_definition(self):
