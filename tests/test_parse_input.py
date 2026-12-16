@@ -142,6 +142,11 @@ class Tokens(unittest.TestCase):
             self.assertEqual(parse(f'a = {value}\\\n3\n'), {'a': vals}, value)
 
 
+    def test_a_closing_bracket_outside_a_bracketed_value_changes_nothing(self):
+        # `f(1)` is a plain value: its `)` must not unbalance the next value, `(2)`, whose backslash continues
+        self.assertEqual(parse('a = f(1) (2)\\\n3\n'), {'a': ['f(1)', '(2)', '3']})
+
+
 class Unchanged(unittest.TestCase):
     """What parse_input did right before the fix, kept."""
     def test_comments_quotes_lists_and_the_last_definition(self):
