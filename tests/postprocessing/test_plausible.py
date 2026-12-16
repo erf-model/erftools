@@ -31,6 +31,12 @@ class Fill(Base):
         st = pl.read_station(self.station({'temperature_2m': with_rows(-998.67, (1, 5, 9), 275.0), 'temp': lambda i: 276.0}))
         self.assertEqual(st['masked'][('temperature_2m', None)], {'fill': 3, 'out_of_range': 0, 'n': 13})
 
+    def test_a_value_exactly_the_band_from_the_fill_is_fill(self):
+        for value in (-997.0, -1001.0):                               # 'within 2' of -999 includes the edges; theta has no range to catch it
+            with self.subTest(value=value):
+                st = pl.read_station(self.station({'theta': with_rows(value, (4,), 300.0)}))
+                self.assertEqual(st['masked'][('theta', 10)], {'fill': 1, 'out_of_range': 0, 'n': 13})
+
     def test_a_value_far_from_the_fill_is_not_counted_as_fill(self):
         st = pl.read_station(self.station({'temp': with_rows(-990.0, (2,), 275.0)}))
         self.assertEqual(st['masked'][('temp', 10)], {'fill': 0, 'out_of_range': 1, 'n': 13})
@@ -140,6 +146,14 @@ class Wording(unittest.TestCase):
         self.assertIn('below -1e-06', str(cm.exception))
         self.assertNotIn('None', str(cm.exception))
         self.assertNotIn('None', pl.MASKING)
+
+    def test_the_refusal_names_the_range_as_a_range(self):
+        st = {'columns': {('precip_accum', 10): np.full(3, np.nan)}, 'masked': {('precip_accum', 10): {'fill': 1, 'out_of_range': 2, 'n': 3}}}
+        with self.assertRaises(ValueError) as cm:
+            pl.model_column(st, 'precipitation')
+        msg = str(cm.exception)
+        self.assertIn('all 3 values are fill or outside its physical range (at least -1e-06): 2 below -1e-06', msg)
+        self.assertNotIn(', its physical range', msg)
 
     def test_read_station_documents_the_counts(self):
         self.assertIn("'masked'", pl.read_station.__doc__)
