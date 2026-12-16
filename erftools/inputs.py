@@ -1,3 +1,4 @@
+import os
 import sys
 import warnings
 from datetime import datetime
@@ -9,6 +10,7 @@ import numpy as np
 
 # parameters parsed by AMReX's ParmParse
 from .erfparms import AMRParms, GeometryParms, ERFParms, check_unknown_params
+from . import provenance
 
 
 def parmparse(prefix, ppdata):
@@ -604,6 +606,14 @@ erf.nc_init_file_0 = {strs_to_str(self.erf.nc_init_file_0)}
                             f.write(f'{key} = {float(val):g}\n')
             else:
                 f.write(f'\nerf.init_type = {self.erf.init_type}\n')
+
+            if fpath is not None:
+                # which erftools wrote these inputs: a file beside them that ERF copies into every job_info
+                f.write('\n# WORKFLOW INFORMATION (copied into job_info)\n')
+                existing = self.erf.job_info_extra
+                if isinstance(existing, list):
+                    existing = ' '.join(existing)
+                f.write(provenance.job_info_extra_line(existing, os.path.dirname(fpath) or '.') + '\n')
 
 
 def write_bc(f, bcname, bcdict):

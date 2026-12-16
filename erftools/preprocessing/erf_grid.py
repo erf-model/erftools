@@ -11,6 +11,7 @@ import numpy as np
 from pyproj import Transformer
 
 from erftools.io import write_custom_binary_3d, write_binary_vtk_cartesian_file
+from erftools.provenance import write_provenance_file
 from erftools.utils.latlon import find_latlon_indices, lons_from
 
 
@@ -52,6 +53,8 @@ def find_erf_domain_extents(x_grid, y_grid, nx, ny, extents_file=None):
             print("geometry.prob_lo  =", *lo, file=f)
             print("geometry.prob_hi  =", *hi, file=f)
         os.replace(tmp, extents_file)
+        # which erftools wrote this forcing, beside it, for the run's job_info (erf.job_info_extra)
+        write_provenance_file(dirname)
 
     return xmin, xmax, ymin, ymax
 

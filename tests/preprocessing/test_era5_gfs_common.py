@@ -90,7 +90,8 @@ class TestDomainExtents(InTempDir):
         hi = [float(v) for v in lines[1].split("=")[1].split()]
         self.assertEqual(lo, [np.ceil(xmin + 50e3), np.ceil(ymin + 50e3), 0.0])
         self.assertEqual(hi, [np.floor(xmax - 50e3), np.floor(ymax - 50e3), 25000.0])
-        self.assertEqual(sorted(os.listdir("Output")), ["domain_extents.txt"])  # no temporaries
+        # no temporaries; erftools_provenance.txt says which erftools wrote the forcing
+        self.assertEqual(sorted(os.listdir("Output")), ["domain_extents.txt", "erftools_provenance.txt"])
 
 
 class TestSouthernHemisphere(InTempDir):

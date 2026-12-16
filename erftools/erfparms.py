@@ -162,6 +162,9 @@ class ERFParms:
     check_int: int = -1
     check_per: float = -1.
 
+    # Workflow information copied into every job_info (erftools writes its provenance file there)
+    job_info_extra: str = ''
+
     # PlotFiles
     plotfile_type: str = 'amrex'
     plot_file_1: str = 'plt_1_'
