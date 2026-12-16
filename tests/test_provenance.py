@@ -255,6 +255,13 @@ def test_the_inputs_line_takes_equivalent_spellings_of_the_file_as_its_own(tmp_p
             "erf.job_info_extra = other/erftools_provenance.txt"
 
 
+
+def test_an_absolute_path_counts_when_the_file_is_written_to_a_relative_directory(tmp_path, monkeypatch, recwarn):
+    fixed(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    assert provenance.job_info_extra_line(str(tmp_path / PROVENANCE_FILE), ".") == f"erf.job_info_extra = {PROVENANCE_FILE}"
+    assert not [w for w in recwarn if PROVENANCE_FILE in str(w.message)]
+
 # --- the forcing erftools writes gets the file too ----------------------------------------------------------------------
 
 def test_domain_extents_file_gets_the_provenance_file_beside_it(tmp_path, monkeypatch):
