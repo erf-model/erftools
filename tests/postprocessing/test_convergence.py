@@ -195,5 +195,62 @@ class Plane(unittest.TestCase):
         self.assertAlmostEqual(math.hypot(p['x'], p['y']), p['std_ratio'], places=9)
 
 
+class Missing(unittest.TestCase):
+    """A missing sample is NaN (as plotting.model_column and arm_series leave it); it must not make the points NaN, and a NaN movement is
+    not a settled one."""
+    def test_a_nan_movement_does_not_settle(self):
+        for moved in (math.nan, math.inf):
+            self.assertFalse(cv.settled([entry(None), entry(moved), entry(moved)], 2, 0.1), moved)
+            self.assertFalse(cv.settled([entry(None), entry(0.01), entry(moved)], 2, 0.1), moved)
+
+    def test_times_with_a_missing_sample_are_left_out(self):
+        o, runs = obs(), {n: dict(s) for n, s in RUNS.items()}
+        o[3] = math.nan
+        runs['a_x'][4] = math.nan
+        runs['b_y'][5] = float('nan')
+        pts, n = cv.ensemble_points(runs, o, LEVELS, list(runs))
+        self.assertEqual(n, 21)
+        self.assertTrue(all(math.isfinite(p['x']) and math.isfinite(p['y']) for p in pts.values()))
+
+    def test_missing_observations_do_not_report_convergence(self):
+        o = obs()
+        for h in (3, 4, 5):
+            o[h] = math.nan
+        r = cv.batch_readout(Readout.BATCHES, {'precipitation vs gauge': dict(obs=o, series=RUNS, aggregate='sum')}, LEVELS,
+                             tolerance=0.0, cap=4)
+        self.assertEqual(r['stop']['reason'], 'no more runs')
+        self.assertEqual(r['batches'][-1]['diagrams']['precipitation vs gauge']['n_times'], 21)
+
+
+SAME_ON_SHARED = {'r1': {0: 1.0, 1: 2.0, 2: 3.0}, 'r2': {0: 1.0, 1: 2.0}}
+TWO_LEVELS = {'r1': {'scheme': 'a'}, 'r2': {'scheme': 'b'}}
+
+
+class Aggregates(unittest.TestCase):
+    """The spread shares are computed on the same times as the Taylor points, and an accumulated series has a 'total' aggregate."""
+    def shares(self, series, aggregate):
+        r = cv.batch_readout([list(series)], {'d': dict(obs={0: 0.0, 1: 1.0, 2: 3.0}, series=series, aggregate=aggregate)}, TWO_LEVELS,
+                             tolerance=0.1, cap=1)
+        return r['batches'][0]['diagrams']['d']['shares']
+
+    def test_shares_use_only_the_common_times(self):
+        for aggregate in ('sum', 'mean'):
+            self.assertEqual(self.shares(SAME_ON_SHARED, aggregate), {'scheme': 0.0}, aggregate)
+
+    def test_an_accumulated_series_is_compared_by_its_total(self):
+        # cumulative values: both runs end with 10 more than they started, only the timing differs
+        self.assertEqual(self.shares({'r1': {0: 0.0, 1: 10.0, 2: 10.0}, 'r2': {0: 0.0, 1: 0.0, 2: 10.0}}, 'total'), {'scheme': 0.0})
+        self.assertEqual(self.shares({'r1': {0: 0.0, 1: 10.0, 2: 10.0}, 'r2': {0: 0.0, 1: 0.0, 2: 20.0}}, 'total'), {'scheme': 1.0})
+
+    def test_the_total_is_the_last_minus_the_first_in_time_order(self):
+        # dict order is not time order
+        self.assertEqual(self.shares({'r1': {2: 15.0, 0: 5.0, 1: 9.0}, 'r2': {1: 1.0, 0: 0.0, 2: 10.0}}, 'total'), {'scheme': 0.0})
+
+    def test_an_unknown_aggregate_is_still_refused(self):
+        with self.assertRaises(cv.ConvergenceError) as cm:
+            cv.batch_readout([['a_x', 'b_y']], {'d': dict(obs=obs(), series=RUNS, aggregate='max')}, LEVELS, tolerance=0.1, cap=1)
+        self.assertEqual(cm.exception.code, 'bad_aggregate')
+
+
 if __name__ == '__main__':
     unittest.main()

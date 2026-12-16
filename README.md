@@ -237,8 +237,10 @@ paths = cv.write_member_inputs('inputs', members, 'ensemble')
 axes, identifiers, levels = cv.ensemble_axes({n: cv.read_inputs(p) for n, p in paths.items()})
 
 # obs: {time: value}; series: {run: {time: value}}, e.g. from plotting.read_station and model_column
+# model_column's precipitation is accumulated, so a run's spread value is its total (last minus first);
+# use aggregate='sum' for amounts per interval and 'mean' for other variables
 r = cv.batch_readout([['morrison_mynn25', 'wsm6_ysu'], ['morrison_ysu'], ['wsm6_mynn25']],
-                     {'precipitation vs gauge': dict(obs=obs, series=series, aggregate='sum')},
+                     {'precipitation vs gauge': dict(obs=obs, series=series, aggregate='total')},
                      levels, tolerance=0.1, cap=4)
 print(r['stop'])
 ```
