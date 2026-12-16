@@ -109,6 +109,12 @@ def reset():
         _write_record({"started": _utc(), "steps": []})
 
 
+def _basename(path):
+    """The last part of a path, a trailing separator ignored; "/" counts as a separator on every system."""
+    seps = "/" + os.sep
+    return os.path.basename(path.rstrip(seps)) or path
+
+
 def _text(value):
     """A value as one line: paths by base name, sequences space-separated."""
     if isinstance(value, (list, tuple)):
@@ -116,8 +122,8 @@ def _text(value):
     if isinstance(value, os.PathLike):
         value = os.fspath(value)
     if isinstance(value, str):
-        if os.sep in value:
-            value = os.path.basename(value.rstrip(os.sep)) or value
+        if "/" in value or os.sep in value:
+            value = _basename(value)
         return " ".join(value.split())
     return str(value)
 
@@ -235,7 +241,7 @@ def note_source(path, sha256=None):
         given = given[len("sha256:"):] if given.startswith("sha256:") else given
         if given != "missing" and not (len(given) == 64 and all(c in "0123456789abcdef" for c in given)):
             raise ValueError(f"note_source({path!r}): {sha256!r} is not a sha256")
-        step["sources"].append({"file": os.path.basename(os.fspath(path).rstrip(os.sep)), "sha256": given})
+        step["sources"].append({"file": _basename(os.fspath(path)), "sha256": given})
         return
     h = hashlib.sha256()
     try:
@@ -245,7 +251,7 @@ def note_source(path, sha256=None):
         digest = h.hexdigest()
     except OSError:
         digest = "missing"
-    step["sources"].append({"file": os.path.basename(os.fspath(path)), "sha256": digest})
+    step["sources"].append({"file": _basename(os.fspath(path)), "sha256": digest})
 
 
 def sources_digest(sources):
