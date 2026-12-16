@@ -90,6 +90,31 @@ class Definitions(unittest.TestCase):
         self.assertEqual(parse('erf.title = "run # 3"  # a comment\n'), {'erf.title': 'run # 3'})
 
 
+
+class Tokens(unittest.TestCase):
+    """AMReX reads a backslash as a continuation only between tokens, and a double-quoted value runs across lines to its closing quote."""
+    def test_a_backslash_attached_to_a_value_is_part_of_it(self):
+        self.assertEqual(parse('a = 1\\\n'), {'a': '1\\'})
+
+    def test_so_a_value_on_the_next_line_is_an_error(self):
+        with self.assertRaises(ValueError) as cm:
+            parse('a = 1\\\n2\n')
+        self.assertIn('a', str(cm.exception))
+
+    def test_a_backslash_right_after_the_equals_sign_continues(self):
+        self.assertEqual(parse('a =\\\n  1 2\n'), {'a': ['1', '2']})
+
+    def test_a_quoted_value_runs_across_lines(self):
+        self.assertEqual(parse('erf.title = "first\nsecond"\nb = 1\n'), {'erf.title': 'first\nsecond', 'b': '1'})
+
+    def test_a_hash_inside_a_multiline_quoted_value_is_not_a_comment(self):
+        self.assertEqual(parse('erf.title = "a\n# not a comment"\nb = 1\n'), {'erf.title': 'a\n# not a comment', 'b': '1'})
+
+    def test_an_unclosed_quote_is_an_error(self):
+        with self.assertRaises(ValueError):
+            parse('erf.title = "first\nb = 1\n')
+
+
 class Unchanged(unittest.TestCase):
     """What parse_input did right before the fix, kept."""
     def test_comments_quotes_lists_and_the_last_definition(self):
