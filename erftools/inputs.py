@@ -79,6 +79,8 @@ def _tokens(text, fpath):
             else:
                 end = i
                 while end < n and not text[end].isspace() and text[end] not in '=#':
+                    if text[end] == '\\' and text[end - 1] in ')]}' and text.startswith(('\n', '\r'), end + 1):
+                        break                    # AMReX ends a bracketed value at its closing bracket: this backslash joins lines
                     end += 1
             tokens.append((text[i:end], line_break))
             line_break, i = False, end
