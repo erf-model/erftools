@@ -264,6 +264,17 @@ class Spans(unittest.TestCase):
             self.assertEqual(cm.exception.code, 'quote_across_lines')
             self.assertFalse(out.exists())
 
+    def test_any_line_that_leaves_a_quote_open_is_refused(self):
+        # one line opening a quote is enough, whatever the later lines hold, and so is a quote left open at the end of the file;
+        # a line with no `=` (a continued value) counts too
+        for text in ('a = "x\nb = "y"\n', 'a = "x', 'a = \\\n"x\ny"\nb = 2\n'):
+            d, base, out = write(text, None)
+            with d:
+                with self.assertRaises(cv.ConvergenceError) as cm:
+                    cv.write_member_inputs(base, {'m': {'b': 9}}, out)
+                self.assertEqual(cm.exception.code, 'quote_across_lines', text)
+                self.assertFalse(out.exists())
+
     def test_a_quote_inside_a_comment_is_not_counted(self):
         self.assertEqual(member_text('a = 1  # say "hi\nb = 2\n', {'b': 9}), 'a = 1  # say "hi\nb = 9\n')
 
