@@ -183,6 +183,7 @@ class MemberText(unittest.TestCase):
             p = cv.write_member_inputs(base, members, out)['one']
             text, k = p.read_text(), cv.read_inputs(p)
         self.assertEqual(text, 'amr.n_cell = 32 32 16\n# erf.pbl_type = YSU\nerf.x = 1 # erf.pbl_type = YSU\nerf.moisture_model = wsm6\n'
+                               '                     # a continuation that ends in a comment\n'      # a comment line, kept: no value follows it
                                'geometry.prob_lo = 0 0 -1\nerf.y = 3\nerf.fixed_dt = 2.0\nerf.pbl_type = MYNN25\n')
         self.assertEqual((k['amr.n_cell'], k['erf.pbl_type'], k['erf.moisture_model'], k['erf.x'], k['erf.fixed_dt'], k['geometry.prob_lo'],
                           k['erf.y']), ('32 32 16', 'MYNN25', 'wsm6', '1', '2.0', '0 0 -1', '3'))
@@ -209,6 +210,49 @@ class MemberText(unittest.TestCase):
                 cv.write_member_inputs(base, {'one': {'erf.moisture_model': 'wsm6'}}, out)
             self.assertEqual(cm.exception.code, 'duplicate_key')
             self.assertFalse(out.exists())
+
+
+def member_text(base_text, overrides):
+    d, base, out = write(base_text, None)
+    with d:
+        return cv.write_member_inputs(base, {'one': overrides}, out)['one'].read_text()
+
+
+class Spans(unittest.TestCase):
+    """Which lines belong to a replaced definition, by ERF's (AMReX ParmParse's) rules: a line ending in a backslash or in a comment goes on,
+    a comment-only line neither ends nor counts, and a definition ends at the next `key =`."""
+    def test_a_comment_line_inside_a_continuation_does_not_end_it(self):
+        text = member_text('amr.n_cell = 32 \\\n# grid size\n32 16\nerf.x = 1\n', {'amr.n_cell': '64 64 32'})
+        self.assertEqual(text, 'amr.n_cell = 64 64 32\nerf.x = 1\n')
+
+    def test_a_line_ending_in_a_comment_goes_on(self):
+        self.assertEqual(member_text('a = 1  # note\n2\nb = 3\n', {'a': 5}), 'a = 5\nb = 3\n')
+
+    def test_a_definition_ends_at_the_next_key(self):
+        self.assertEqual(member_text('a = 1 \\\nb = 2\n', {'a': 5}), 'a = 5\nb = 2\n')
+        self.assertEqual(member_text('a = 1  # note\nb = 2\n', {'a': 5}), 'a = 5\nb = 2\n')
+
+    def test_a_key_right_after_a_backslash_is_still_counted_as_a_duplicate(self):
+        d, base, out = write('a = 1 \\\na = 2\n', None)
+        with d:
+            with self.assertRaises(cv.ConvergenceError) as cm:
+                cv.write_member_inputs(base, {'one': {'a': 5}}, out)
+            self.assertEqual(cm.exception.code, 'duplicate_key')
+
+    def test_comment_lines_after_a_replaced_key_are_kept_unless_values_follow(self):
+        self.assertEqual(member_text('a = 1  # replaced\n# the next section\nb = 2\n', {'a': 5}), 'a = 5\n# the next section\nb = 2\n')
+        self.assertEqual(member_text('a = 1  # replaced\n\n# the next section\n3\n', {'a': 5}), 'a = 5\n\n# the next section\n3\n')
+
+    def test_an_equals_sign_inside_quotes_is_not_a_key(self):
+        self.assertEqual(member_text('a = "x" \\\n"b = 2"\nc = 3\n', {'a': 5}), 'a = 5\nc = 3\n')
+
+
+class MemberNames(unittest.TestCase):
+    def test_combinations_that_would_share_a_name_are_refused(self):
+        for choices in ({'a': ['x_y', 'x'], 'b': ['z', 'y_z']}, {'a': ['YSU', 'ysu'], 'b': ['1', '2']}):
+            with self.assertRaises(cv.ConvergenceError) as cm:
+                cv.factorial_members(choices)
+            self.assertEqual(cm.exception.code, 'duplicate_member', choices)
 
 
 class Case(unittest.TestCase):
