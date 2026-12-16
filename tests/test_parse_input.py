@@ -114,6 +114,11 @@ class Tokens(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse('erf.title = "first\nb = 1\n')
 
+    def test_a_backslash_right_after_a_closing_bracket_continues(self):
+        # AMReX ends a (...), [...] or {...} value at its closing bracket, so the backslash after it stands between tokens
+        for value, vals in (('(1)', ['(1)', '2']), ('[1]', ['[1]', '2']), ('{1}', ['{1}', '2'])):
+            self.assertEqual(parse(f'a = {value}\\\n2\n'), {'a': vals}, value)
+
 
 class Unchanged(unittest.TestCase):
     """What parse_input did right before the fix, kept."""
