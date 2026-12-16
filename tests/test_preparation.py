@@ -6,6 +6,7 @@ current directory); erftools_provenance.txt, which ERF copies into job_info, car
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -87,6 +88,13 @@ def test_a_missing_source_is_recorded_as_missing_not_skipped(prep_dir):
     assert read_record()["steps"][0]["sources"] == [{"file": "absent.grb", "sha256": "missing"}]
 
 
+def test_a_source_given_with_a_trailing_separator_keeps_its_name(prep_dir, tmp_path):
+    src = tmp_path / "geog_src"
+    src.mkdir()
+    download("case", files=[str(src) + os.sep])
+    assert read_record()["steps"][0]["sources"] == [{"file": "geog_src", "sha256": "missing"}]
+
+
 def test_a_failed_step_is_not_recorded(prep_dir):
     @prep_step("fails")
     def fails():
@@ -165,6 +173,14 @@ def test_args_that_are_paths_are_written_as_basenames(prep_dir, tmp_path):
     download(str(tmp_path / "cases" / "input_for_Henri"))
     assert read_record()["steps"][0]["args"]["case_file"] == "input_for_Henri"
 
+
+
+def test_a_forward_slash_path_is_a_basename_where_the_separator_is_a_backslash(prep_dir, monkeypatch):
+    monkeypatch.setattr(preparation.os, "sep", "\\")         # as on Windows, where forward-slash paths and URLs are common too
+    download("/data/cases/input_for_Henri", files=["/nowhere/absent.grb/"])
+    step = read_record()["steps"][0]
+    assert step["args"]["case_file"] == "input_for_Henri"
+    assert step["sources"] == [{"file": "absent.grb", "sha256": "missing"}]
 
 def test_no_line_is_blank_and_none_is_a_marker(prep_dir):
     levels(40)

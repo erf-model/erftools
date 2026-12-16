@@ -229,6 +229,32 @@ def test_cli_leaves_another_job_info_extra_and_fails(tmp_path):
     assert inp.read_text() == "erf.job_info_extra = workflow.txt\n"
 
 
+
+def test_cli_takes_the_file_spelled_with_dot_slash_as_its_own(tmp_path):
+    inp = tmp_path / "inputs"
+    inp.write_text(f"erf.job_info_extra = ./{PROVENANCE_FILE}\n")
+    r = run_cli(str(inp))
+    assert r.returncode == 0, r.stderr
+    assert inp.read_text() == f"erf.job_info_extra = ./{PROVENANCE_FILE}\n"
+
+
+def test_cli_names_the_job_info_extra_that_conflicts(tmp_path):
+    inp = tmp_path / "inputs"
+    inp.write_text(f"erf.job_info_extra = {PROVENANCE_FILE}\nerf.job_info_extra = workflow.txt\n")
+    r = run_cli(str(inp))
+    assert r.returncode == 2 and "erf.job_info_extra = workflow.txt;" in r.stderr, r.stderr
+
+
+def test_the_inputs_line_takes_equivalent_spellings_of_the_file_as_its_own(tmp_path, monkeypatch, recwarn):
+    fixed(monkeypatch)
+    for existing in (f"./{PROVENANCE_FILE}", str(tmp_path / PROVENANCE_FILE), f"{tmp_path}/./{PROVENANCE_FILE}"):
+        assert provenance.job_info_extra_line(existing, str(tmp_path)) == f"erf.job_info_extra = {PROVENANCE_FILE}", existing
+    assert not [w for w in recwarn if PROVENANCE_FILE in str(w.message)]
+    with pytest.warns(UserWarning, match="other/erftools_provenance.txt"):
+        assert provenance.job_info_extra_line("other/erftools_provenance.txt", str(tmp_path)) == \
+            "erf.job_info_extra = other/erftools_provenance.txt"
+
+
 # --- the forcing erftools writes gets the file too ----------------------------------------------------------------------
 
 def test_domain_extents_file_gets_the_provenance_file_beside_it(tmp_path, monkeypatch):
