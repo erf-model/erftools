@@ -39,10 +39,25 @@ def _mean(xs):
     return sum(xs) / len(xs)
 
 
+def _finite(v):
+    try:
+        return math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
+
+def common_times(series, obs, runs):
+    """The sorted times at which the observations and every one of `runs` have a finite value: a missing sample (NaN, as plotting's
+    readers leave it) counts as not had."""
+    have = [{t for t, v in s.items() if _finite(v)} for s in (obs, *(series[r] for r in runs))]
+    return sorted(set.intersection(*have))
+
+
 def ensemble_points(series, obs, levels, runs):
     """({label: Taylor point}, number of times used) for the ensemble mean of `runs` and for the mean over each 'axis=level' group.
-    series: {run: {time: value}}; obs: {time: value}; levels: {run: {axis: level}}. Only times every run and the observations have are used."""
-    times = sorted(set(obs).intersection(*(set(series[r]) for r in runs)))
+    series: {run: {time: value}}; obs: {time: value}; levels: {run: {axis: level}}. Only times every run and the observations have, with
+    finite values, are used (common_times)."""
+    times = common_times(series, obs, runs)
     if len(times) < 2:
         raise ConvergenceError('no_common_times', f'{len(times)} times in common between the observations and the runs')
     groups = {MEAN: list(runs)}
@@ -84,11 +99,13 @@ def movement(before, after):
 
 def settled(entries, k, tolerance):
     """Whether one diagram has settled at batch index k (0-based): batches k and k-1 each moved less than the tolerance, with no new point and no
-    change of leading axis. `entries` are that diagram's entries, batch by batch."""
+    change of leading axis. A movement that is not a finite number never counts as settled. `entries` are that diagram's entries, batch by
+    batch."""
     if k < 2:
         return False
     for x in (entries[k], entries[k - 1]):
-        if x['moved_max'] is None or x['moved_max'] >= tolerance or x['new_points'] or x['leading_axis_changed']:
+        moved = x['moved_max']
+        if moved is None or not _finite(moved) or moved >= tolerance or x['new_points'] or x['leading_axis_changed']:
             return False
     return True
 
@@ -142,7 +159,8 @@ def ensemble_axes(runs, known=ERF_AXES):
 
 def factorial_members(choices):
     """{member name: {key: value}}, every combination of `choices` ({inputs key: [values]}); the name joins the lower-cased values with '_'.
-    Microphysics schemes are checked against erftools.erfparms.moisture_models."""
+    Microphysics schemes are checked against erftools.erfparms.moisture_models. Choices that would give two combinations one name (values
+    differing only in case, or underscores that line up, as in ['x_y', 'x'] with ['z', 'y_z']) are refused."""
     from itertools import product
     from erftools.erfparms import moisture_models
     for k, vals in choices.items():
@@ -153,17 +171,43 @@ def factorial_members(choices):
             if bad:
                 raise ConvergenceError('unknown_scheme', f"{k}: {', '.join(bad)} not among ERF's moisture models")
     keys = list(choices)
-    return {'_'.join(str(v).lower() for v in combo): dict(zip(keys, combo)) for combo in product(*(choices[k] for k in keys))}
+    members = {}
+    for combo in product(*(choices[k] for k in keys)):
+        name = '_'.join(str(v).lower() for v in combo)
+        if name in members:
+            raise ConvergenceError('duplicate_member', f'{name}: {members[name]} and {dict(zip(keys, combo))} would share this member name')
+        members[name] = dict(zip(keys, combo))
+    return members
+
+
+def _code(line):
+    """(the line up to a '#' outside double quotes, whether a comment was cut there)."""
+    quoted = False
+    for i, ch in enumerate(line):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == '#' and not quoted:
+            return line[:i], True
+    return line, False
 
 
 def _live_key(line):
-    """The key a line sets, or None: text after '#' is a comment, so a commented-out key or a '=' inside a comment sets nothing."""
-    code = line.split('#', 1)[0]
-    return code.split('=', 1)[0].strip() if '=' in code else None
+    """The key a line sets, or None: text after '#' is a comment, so a commented-out key or a '=' inside a comment sets nothing, and neither
+    does a '=' inside double quotes."""
+    code, quoted = _code(line)[0], False
+    for i, ch in enumerate(code):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == '=' and not quoted:
+            return code[:i].strip() or None
+    return None
 
 
-def _continues(line):
-    return line.split('#', 1)[0].rstrip().endswith('\\')
+def _goes_on(line):
+    """Whether ERF reads the next line as part of this line's definition (AMReX ParmParse does not count this line break): the line ends in
+    a backslash standing between tokens, or it ends in a comment, whose line break AMReX consumes."""
+    line = line.rstrip('\r')
+    return _code(line)[1] or (line.endswith('\\') and (len(line) == 1 or line[-2] in ' \t="'))
 
 
 def _text(v):
@@ -171,10 +215,14 @@ def _text(v):
 
 
 def write_member_inputs(base, members, outdir):
-    """Write <outdir>/<member>/inputs for each member: the base inputs file with each of the member's keys set (its line and any continuation
-    lines replaced, or added at the end if the base lacks it). A list or tuple value is written space-separated. Refused before anything is
-    written: a member name that is empty, holds '/' or starts with '.', and a base that sets one of the replaced keys more than once (ERF aborts
-    on duplicate keys). Refuses to overwrite a member file. Returns {member: path}.
+    """Write <outdir>/<member>/inputs for each member: the base inputs file with each of the member's keys set (its definition replaced by one
+    line, or added at the end if the base lacks it). A list or tuple value is written space-separated. Refused before anything is written: a
+    member name that is empty, holds '/' or starts with '.', and a base that sets one of the replaced keys more than once (ERF aborts on
+    duplicate keys). Refuses to overwrite a member file. Returns {member: path}.
+
+    A replaced definition runs over the lines ERF reads as part of it: after a line ending in a backslash or in a comment, the next line
+    that holds values and no `key =`; comment-only lines in between neither end it nor count, and go with it only if more values follow.
+    A blank line or the next `key =` ends it.
 
     One line per key is assumed: a base line holding two definitions (`a = 1 b = 2`, legal in AMReX) is not split, so overriding its second key
     appends that key a second time.
@@ -183,29 +231,32 @@ def write_member_inputs(base, members, outdir):
     for name in members:
         if not name or '/' in name or '\\' in name or name.startswith('.'):
             raise ConvergenceError('bad_member_name', f'{name!r}: a member name must be one plain folder name')
-    live, skipping = [], False
-    for line in lines:
-        if not skipping:
-            live.append(_live_key(line))
-        skipping = _continues(line)
+    live = [_live_key(line) for line in lines]
     wanted = {k for overrides in members.values() for k in overrides}
     twice = sorted(k for k in wanted if live.count(k) > 1)
     if twice:
         raise ConvergenceError('duplicate_key', f"{Path(base).name} sets {', '.join(twice)} more than once")
     out = {}
     for name, overrides in members.items():
-        text, skipping, done = [], False, set()
-        for line in lines:
-            if skipping:                                   # the continuation lines of a replaced key
-                skipping = _continues(line)
-                continue
-            key = _live_key(line)
+        text, held, skipping, done = [], [], False, set()
+        for line, key in zip(lines, live):
+            if skipping:                                   # inside a replaced definition
+                code, comment = _code(line)
+                if key is None and code.strip():           # more of its values: dropped, with any comment lines held before them
+                    held, skipping = [], _goes_on(line)
+                    continue
+                if key is None and comment:                # a comment-only line: held until we know whether values follow
+                    held.append(line)
+                    continue
+                text += held                               # a blank line or the next key ends it
+                held, skipping = [], False
             if key in overrides:
                 text.append(f'{key} = {_text(overrides[key])}')
                 done.add(key)
-                skipping = _continues(line)
+                skipping = _goes_on(line)
             else:
                 text.append(line)
+        text += held
         text += [f'{k} = {_text(v)}' for k, v in overrides.items() if k not in done]
         p = Path(outdir) / name / 'inputs'
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -215,12 +266,17 @@ def write_member_inputs(base, members, outdir):
     return out
 
 
+AGGREGATES = {'sum': sum, 'total': lambda xs: xs[-1] - xs[0], 'mean': _mean}     # each over a run's values at the common times, in time order
+
+
 def batch_readout(batches, diagrams, levels, *, tolerance, cap):
     """The readout of an ensemble grown batch by batch.
 
     batches: [[run, ...], ...], the runs each batch adds (a run named again is counted once; a batch must add at least one new run).
-    diagrams: {name: {'obs': {time: value}, 'series': {run: {time: value}}, 'aggregate': 'sum' or 'mean'}}; the aggregate turns a run's series
-    into the one value its spread shares are computed on (a total for accumulated quantities, a mean otherwise).
+    diagrams: {name: {'obs': {time: value}, 'series': {run: {time: value}}, 'aggregate': 'sum', 'total' or 'mean'}}; the aggregate turns a
+    run's series, over the same common times as the Taylor points, into the one value its spread shares are computed on: 'sum' adds amounts
+    over intervals, 'total' takes the last minus the first value of an accumulated (cumulative) series, such as plotting.model_column gives
+    for precipitation, and 'mean' averages anything else.
     levels: {run: {axis: level}}.
     tolerance: the largest movement that still counts as settled is just below it (0 never settles). cap: the most batches to read.
 
@@ -232,8 +288,8 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap):
     if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
         raise ConvergenceError('bad_cap', f'{cap!r}: the cap must be a whole number of batches, at least 1')
     for name, d in diagrams.items():
-        if d.get('aggregate') not in ('sum', 'mean'):
-            raise ConvergenceError('bad_aggregate', f"{name}: aggregate must be 'sum' or 'mean'")
+        if d.get('aggregate') not in AGGREGATES:
+            raise ConvergenceError('bad_aggregate', f"{name}: aggregate must be 'sum', 'total' or 'mean'")
     members, out, history = [], [], []
     stop = None
     for b, added in enumerate(batches, start=1):                        # the loop ends at the cap below
@@ -249,8 +305,8 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap):
         entry = dict(batch=b, n_runs=len(members), added=list(added), duplicates=duplicates, diagrams={})
         for name, d in diagrams.items():
             points, n_times = ensemble_points(d['series'], d['obs'], levels, members)
-            agg = sum if d['aggregate'] == 'sum' else _mean
-            shares = spread_shares({r: agg(list(d['series'][r].values())) for r in members}, levels)
+            times, agg = common_times(d['series'], d['obs'], members), AGGREGATES[d['aggregate']]
+            shares = spread_shares({r: agg([d['series'][r][t] for t in times]) for r in members}, levels)
             leading = max(shares, key=shares.get) if shares else None
             before = out[-1]['diagrams'][name] if out else None
             if before is None:
