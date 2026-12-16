@@ -52,36 +52,35 @@ def to_datetime(dt):
     return parser.parse(dt)
 
 
-def _strip_comment(line):
-    """The line up to a '#' that is not inside double quotes."""
-    quoted = False
-    for i, ch in enumerate(line):
-        if ch == '"':
-            quoted = not quoted
-        elif ch == '#' and not quoted:
-            return line[:i]
-    return line
-
-
-def _split_tokens(code):
-    """Whitespace-separated tokens, with '=' its own token and a double-quoted string one token (quotes kept)."""
-    tokens, cur, quoted = [], '', False
-    for ch in code:
-        if ch == '"':
-            cur += ch
-            quoted = not quoted
-        elif quoted:
-            cur += ch
-        elif ch.isspace() or ch == '=':
-            if cur:
-                tokens.append(cur)
-                cur = ''
-            if ch == '=':
-                tokens.append('=')
+def _tokens(text, fpath):
+    """[(token, whether a counted line break comes before it)] of an inputs file, scanned as AMReX ParmParse scans it: between tokens, '#'
+    starts a comment whose line break is not counted, and a backslash right before a line break joins the lines; '=' is a token of its own;
+    a token that starts with a double quote runs to the closing quote, across lines, and keeps its quotes. Unlike AMReX, '#' also ends a
+    token that it touches (`1#x` is the value 1 and a comment)."""
+    tokens, i, n, line_break = [], 0, len(text), False
+    while i < n:
+        ch = text[i]
+        if ch == '#':                                    # a comment: its line break is consumed, not counted
+            end = text.find('\n', i)
+            i = n if end < 0 else end + 1
+        elif ch == '\\' and text.startswith(('\n', '\r'), i + 1):  # a backslash between tokens, right before a line break: joined
+            i += 3 if text.startswith('\r\n', i + 1) else 2
+        elif ch.isspace():
+            line_break = line_break or ch == '\n'
+            i += 1
         else:
-            cur += ch
-    if cur:
-        tokens.append(cur)
+            if ch == '=':
+                end = i + 1
+            elif ch == '"':
+                end = text.find('"', i + 1) + 1
+                if end == 0:
+                    raise ValueError(f'{fpath}: a double quote that is never closed')
+            else:
+                end = i
+                while end < n and not text[end].isspace() and text[end] not in '=#':
+                    end += 1
+            tokens.append((text[i:end], line_break))
+            line_break, i = False, end
     return tokens
 
 
@@ -90,7 +89,10 @@ def parse_input(fpath):
 
     - '#' starts a comment that runs to the end of the line (outside double quotes). AMReX starts one only between tokens, so it reads
       `1#x` as one value; this parser, like erftools before it, cuts at the '#';
-    - a backslash continues a definition onto the next line only as the line's last character; a backslash anywhere else is an error;
+    - a backslash continues a definition onto the next line only as the line's last character and between tokens (after a space, '=' or
+      a closing quote); one attached to a value is part of that value (`1\\` is the value `1\\`), and one standing alone anywhere else is
+      an error;
+    - a value that starts with a double quote runs to the closing quote, across lines; a '#' inside it is not a comment;
     - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
       line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
       line break before it;
@@ -100,19 +102,7 @@ def parse_input(fpath):
     A single value is returned as a string with its quotes stripped; several as a list. A key defined twice keeps its last value.
     """
     with open(fpath, 'r', newline='') as f:
-        lines = f.read().splitlines()
-    tokens, line_break = [], False                       # tokens: (token, a counted line break since the token before)
-    for line in lines:
-        code = _strip_comment(line)
-        comment = code != line
-        continued = not comment and line.endswith('\\')
-        if continued:
-            code = code[:-1]
-        for tok in _split_tokens(code):
-            tokens.append((tok, line_break))
-            line_break = False
-        if not continued and not comment:                # the line breaks AMReX counts: not after a backslash, not ending a comment
-            line_break = True
+        tokens = _tokens(f.read(), fpath)                # (token, a counted line break since the token before)
     pp, key, vals = {}, None, []
 
     def close():
