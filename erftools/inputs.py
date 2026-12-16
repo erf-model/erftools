@@ -56,7 +56,8 @@ def _tokens(text, fpath):
     """[(token, whether a counted line break comes before it)] of an inputs file, scanned as AMReX ParmParse scans it: between tokens, '#'
     starts a comment whose line break is not counted, and a backslash right before a line break joins the lines; '=' is a token of its own;
     a token that starts with a double quote runs to the closing quote, across lines, and keeps its quotes. Unlike AMReX, '#' also ends a
-    token that it touches (`1#x` is the value 1 and a comment)."""
+    token that it touches (`1#x` is the value 1 and a comment), and a parenthesised, bracketed or braced value or a triple-quoted string
+    that holds spaces is split at them, where AMReX reads each as one token (as erftools' parser did before)."""
     tokens, i, n, line_break = [], 0, len(text), False
     while i < n:
         ch = text[i]
@@ -96,6 +97,8 @@ def parse_input(fpath):
     - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
       line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
       line break before it;
+    - `(...)`, `[...]`, `{...}` and triple-quoted values that hold spaces are split at them, where AMReX reads each as one value; ERF's
+      inputs files rarely use them, and erftools' parser has always split them;
     - a definition runs until the next `key =`, so one line may hold several, and the spaces around '=' are optional;
     - any other value on a new line is an error, as AMReX aborts on it ("Multiple lines ... Must use \\ for line continuation").
 
