@@ -205,9 +205,10 @@ def _live_key(line):
 
 def _goes_on(line):
     """Whether ERF reads the next line as part of this line's definition (AMReX ParmParse does not count this line break): the line ends in
-    a backslash standing between tokens, or it ends in a comment, whose line break AMReX consumes."""
+    a backslash standing between tokens (after a space, '=', a closing quote or a closing bracket), or it ends in a comment, whose line break
+    AMReX consumes. A backslash attached to a value is part of that value."""
     line = line.rstrip('\r')
-    return _code(line)[1] or (line.endswith('\\') and (len(line) == 1 or line[-2] in ' \t="'))
+    return _code(line)[1] or (line.endswith('\\') and (len(line) == 1 or line[-2] in ' \t=")]}'))
 
 
 def _text(v):
@@ -218,7 +219,8 @@ def write_member_inputs(base, members, outdir):
     """Write <outdir>/<member>/inputs for each member: the base inputs file with each of the member's keys set (its definition replaced by one
     line, or added at the end if the base lacks it). A list or tuple value is written space-separated. Refused before anything is written: a
     member name that is empty, holds '/' or starts with '.', and a base that sets one of the replaced keys more than once (ERF aborts on
-    duplicate keys). Refuses to overwrite a member file. Returns {member: path}.
+    duplicate keys), and a base with a double-quoted value that runs across lines (legal in AMReX, but this writer reads line by line).
+    Refuses to overwrite a member file. Returns {member: path}.
 
     A replaced definition runs over the lines ERF reads as part of it: after a line ending in a backslash or in a comment, the next line
     that holds values and no `key =`; comment-only lines in between neither end it nor count, and go with it only if more values follow.
@@ -232,6 +234,10 @@ def write_member_inputs(base, members, outdir):
     for name in members:
         if not name or '/' in name or '\\' in name or name.startswith('.'):
             raise ConvergenceError('bad_member_name', f'{name!r}: a member name must be one plain folder name')
+    open_quote = [i + 1 for i, line in enumerate(lines) if _code(line)[0].count('"') % 2]
+    if open_quote:
+        raise ConvergenceError('quote_across_lines', f'{Path(base).name} line {open_quote[0]}: a double-quoted value that runs onto the next '
+                                                     'line, which this writer does not follow')
     live = [_live_key(line) for line in lines]
     wanted = {k for overrides in members.values() for k in overrides}
     twice = sorted(k for k in wanted if live.count(k) > 1)

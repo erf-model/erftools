@@ -247,6 +247,26 @@ class Spans(unittest.TestCase):
         self.assertEqual(member_text('a = "x" \\\n"b = 2"\nc = 3\n', {'a': 5}), 'a = 5\nc = 3\n')
 
 
+    def test_a_backslash_attached_to_a_value_does_not_go_on(self):
+        # AMReX keeps `1\\` as one token and counts the line break, so `2` is not part of a's definition (ERF refuses this base)
+        self.assertEqual(member_text('a = 1\\\n2\n', {'a': 5}), 'a = 5\n2\n')
+
+    def test_a_backslash_after_a_closing_bracket_or_quote_goes_on(self):
+        for value in ('(1 2)', '[1, 2]', '{1}', '"x"'):
+            self.assertEqual(member_text(f'a = {value}\\\n2\nb = 3\n', {'a': 5}), 'a = 5\nb = 3\n', value)
+
+    def test_a_base_with_a_quoted_value_across_lines_is_refused(self):
+        # ERF reads `"x` to the next closing quote on a later line; this writer works line by line, so it refuses rather than guess
+        d, base, out = write('a = "x\nb = 2"\nc = 3\n', None)
+        with d:
+            with self.assertRaises(cv.ConvergenceError) as cm:
+                cv.write_member_inputs(base, {'m': {'b': 9}}, out)
+            self.assertEqual(cm.exception.code, 'quote_across_lines')
+            self.assertFalse(out.exists())
+
+    def test_a_quote_inside_a_comment_is_not_counted(self):
+        self.assertEqual(member_text('a = 1  # say "hi\nb = 2\n', {'b': 9}), 'a = 1  # say "hi\nb = 9\n')
+
 class MemberNames(unittest.TestCase):
     def test_combinations_that_would_share_a_name_are_refused(self):
         for choices in ({'a': ['x_y', 'x'], 'b': ['z', 'y_z']}, {'a': ['YSU', 'ysu'], 'b': ['1', '2']}):
