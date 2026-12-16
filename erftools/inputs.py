@@ -55,9 +55,11 @@ def to_datetime(dt):
 def _tokens(text, fpath):
     """[(token, whether a counted line break comes before it)] of an inputs file, scanned as AMReX ParmParse scans it: between tokens, '#'
     starts a comment whose line break is not counted, and a backslash right before a line break joins the lines; '=' is a token of its own;
-    a token that starts with a double quote runs to the closing quote, across lines, and keeps its quotes. Unlike AMReX, '#' also ends a
-    token that it touches (`1#x` is the value 1 and a comment), and a parenthesised, bracketed or braced value or a triple-quoted string
-    that holds spaces is split at them, where AMReX reads each as one token (as erftools' parser did before)."""
+    a token that starts with a double quote runs to the closing quote, across lines, and keeps its quotes; a token that starts with '(',
+    '[' or '{' ends at a closing bracket followed by a backslash and a line break, so that backslash joins the lines (`f(1)\\` keeps its
+    backslash). Unlike AMReX, '#' also ends a token that it touches (`1#x` is the value 1 and a comment), and a parenthesised, bracketed
+    or braced value or a triple-quoted string that holds spaces is split at them, where AMReX reads each as one token (as erftools' parser
+    did before)."""
     tokens, i, n, line_break = [], 0, len(text), False
     while i < n:
         ch = text[i]
@@ -79,8 +81,9 @@ def _tokens(text, fpath):
             else:
                 end = i
                 while end < n and not text[end].isspace() and text[end] not in '=#':
-                    if text[end] == '\\' and text[end - 1] in ')]}' and text.startswith(('\n', '\r'), end + 1):
-                        break                    # AMReX ends a bracketed value at its closing bracket: this backslash joins lines
+                    if (ch in '([{' and text[end] == '\\' and text[end - 1] in ')]}'
+                            and text.startswith(('\n', '\r'), end + 1)):
+                        break                    # AMReX ends a bracket-opened value at its closing bracket: this backslash joins
                     end += 1
             tokens.append((text[i:end], line_break))
             line_break, i = False, end
@@ -92,9 +95,9 @@ def parse_input(fpath):
 
     - '#' starts a comment that runs to the end of the line (outside double quotes). AMReX starts one only between tokens, so it reads
       `1#x` as one value; this parser, like erftools before it, cuts at the '#';
-    - a backslash continues a definition onto the next line only as the line's last character and between tokens (after a space, '=' or
-      a closing quote); one attached to a value is part of that value (`1\\` is the value `1\\`), and one standing alone anywhere else is
-      an error;
+    - a backslash continues a definition onto the next line only as the line's last character and between tokens (after a space, '=',
+      a closing quote, or the closing bracket of a value that opens with a bracket); one attached to a value is part of that value (`1\\`
+      and `f(1)\\` keep it), and one standing alone anywhere else is an error;
     - a value that starts with a double quote runs to the closing quote, across lines; a '#' inside it is not a comment;
     - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
       line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
