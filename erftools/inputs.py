@@ -55,12 +55,13 @@ def to_datetime(dt):
 def _tokens(text, fpath):
     """[(token, whether a counted line break comes before it)] of an inputs file, scanned as AMReX ParmParse scans it: between tokens, '#'
     starts a comment whose line break is not counted, and a backslash right before a line break joins the lines; '=' is a token of its own;
-    a token that starts with a double quote runs to the closing quote, across lines, and keeps its quotes; a token that starts with '(',
-    '[' or '{' ends at a closing bracket followed by a backslash and a line break, so that backslash joins the lines (`f(1)\\` keeps its
-    backslash). Unlike AMReX, '#' also ends a token that it touches (`1#x` is the value 1 and a comment), and a parenthesised, bracketed
-    or braced value or a triple-quoted string that holds spaces is split at them, where AMReX reads each as one token (as erftools' parser
-    did before)."""
+    a token that starts with a double quote runs to the closing quote, across lines, and keeps its quotes; a value that starts with '(',
+    '[' or '{' ends at its matching closing bracket, across the spaces where this parser splits it, so a backslash and a line break
+    right after that bracket join the lines (`(1 2)\\` does; `f(1)\\` keeps its backslash). Unlike AMReX, '#' also ends a token that it
+    touches (`1#x` is the value 1 and a comment), and a parenthesised, bracketed or braced value or a triple-quoted string that holds
+    spaces is split at them, where AMReX reads each as one token (as erftools' parser did before)."""
     tokens, i, n, line_break = [], 0, len(text), False
+    depth = 0                                            # open brackets of a value that started with one
     while i < n:
         ch = text[i]
         if ch == '#':                                    # a comment: its line break is consumed, not counted
@@ -73,17 +74,22 @@ def _tokens(text, fpath):
             i += 1
         else:
             if ch == '=':
-                end = i + 1
+                end, depth = i + 1, 0
             elif ch == '"':
                 end = text.find('"', i + 1) + 1
                 if end == 0:
                     raise ValueError(f'{fpath}: a double quote that is never closed')
             else:
-                end = i
+                end, closed = i, -1
                 while end < n and not text[end].isspace() and text[end] not in '=#':
-                    if (ch in '([{' and text[end] == '\\' and text[end - 1] in ')]}'
-                            and text.startswith(('\n', '\r'), end + 1)):
-                        break                    # AMReX ends a bracket-opened value at its closing bracket: this backslash joins
+                    c = text[end]
+                    if c == '\\' and closed == end - 1 and text.startswith(('\n', '\r'), end + 1):
+                        break                    # AMReX ends a bracket-opened value at its matching bracket: this backslash joins
+                    if c in '([{' and (depth or end in (i, closed + 1)):
+                        depth += 1
+                    elif c in ')]}' and depth:
+                        depth -= 1
+                        closed = end if not depth else closed
                     end += 1
             tokens.append((text[i:end], line_break))
             line_break, i = False, end
