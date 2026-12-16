@@ -138,11 +138,18 @@ def job_info_extra_line(existing=None, directory="."):
     """Write the file in ``directory`` and return the inputs line naming it. When the inputs already name another
     file (``existing``), keep that line, and warn that erftools' lines are not linked."""
     path = write_provenance_file(directory)
-    if existing and str(existing).strip() not in (PROVENANCE_FILE, path):
+    if existing and not _names_this_file(existing, path):
         warnings.warn(f"erf.job_info_extra = {existing} is kept, so the job_info will not carry {path}; "
                       f"add its lines to {existing}")
         return f"erf.job_info_extra = {str(existing).strip()}"
     return f"erf.job_info_extra = {PROVENANCE_FILE}"
+
+
+def _names_this_file(value, path):
+    """Whether an erf.job_info_extra value names the provenance file erftools wrote at ``path``: its plain name (as
+    ERF reads it, from the run directory), the same spelled with ./, or the same path. Any other path is another file."""
+    v = os.path.normpath(str(value).strip())
+    return v in (PROVENANCE_FILE, os.path.normpath(path)) or (os.path.isabs(v) and v == os.path.abspath(path))
 
 
 _EXTRA_RE = re.compile(r"^\s*erf\.job_info_extra\s*=\s*(\S*)")
@@ -158,8 +165,9 @@ def main(argv=None):
         text = f.read()
     named = [m.group(1) for m in map(_EXTRA_RE.match, text.splitlines()) if m]
     path = write_provenance_file(os.path.dirname(inputs) or ".")
-    if any(n != PROVENANCE_FILE for n in named):
-        print(f"{inputs} already sets erf.job_info_extra = {named[0]}; left unchanged. Add the lines of {path} "
+    others = [n for n in named if not _names_this_file(n, path)]
+    if others:
+        print(f"{inputs} already sets erf.job_info_extra = {others[0]}; left unchanged. Add the lines of {path} "
               f"to that file so the job_info carries them.", file=sys.stderr)
         return 2
     if not named:
