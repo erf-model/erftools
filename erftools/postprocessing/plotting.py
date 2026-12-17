@@ -63,7 +63,9 @@ VARIABLES = {
 # A 2-D field whose name gives its height (ERF's 2-D diagnostics carry no height in the station header).
 FIELD_HEIGHT = {'temperature_2m': 2}
 MISSING = -999.0          # what ERF writes for a 2-D diagnostic it cannot compute here, and for wind_dir when calm
-FILL_BAND = 2.0           # the station sampler interpolates between cells, so a fill beside valid cells arrives as, e.g., -998.67
+# A backstop for station files written before erf-model/ERF#4388 (merged 2026-10-23), whose station sampler interpolated a 2-D fill with
+# valid neighbours, so it arrived as, e.g., -998.67; since #4388 the sampler skips missing neighbours.
+FILL_BAND = 2.0
 # Physical ranges of ERF station fields, in the file's units (K, m/s, mm); a value outside is masked as missing. None: no bound.
 PLAUSIBLE = {'temp': (180.0, 340.0), 'temperature_2m': (180.0, 340.0),
              'wind_speed': (0.0, 100.0), 'magvel': (0.0, 100.0),
