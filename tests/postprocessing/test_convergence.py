@@ -222,6 +222,32 @@ class Missing(unittest.TestCase):
         self.assertEqual(r['batches'][-1]['diagrams']['precipitation vs gauge']['n_times'], 21)
 
 
+class DroppedTimes(unittest.TestCase):
+    """A new run that lacks a sample shrinks the common times for every series, the observations included, so every point moves though the
+    ensemble did not change: that batch reports how many times it dropped and does not count as settled, like a batch with a new point."""
+    def readout(self, tolerance):
+        runs = {n: dict(s) for n, s in RUNS.items()}
+        runs['c_y'][7] = math.nan                                   # the third batch's one run lacks hour 7
+        return cv.batch_readout(Readout.BATCHES, {'precipitation vs gauge': dict(obs=obs(), series=runs, aggregate='sum')}, LEVELS,
+                                tolerance=tolerance, cap=4)
+
+    def test_the_batch_that_drops_times_reports_it(self):
+        r = self.readout(10.0)
+        self.assertEqual([b['diagrams']['precipitation vs gauge']['n_times'] for b in r['batches']], [24, 24, 23])
+        self.assertEqual([b['diagrams']['precipitation vs gauge']['times_dropped'] for b in r['batches']], [0, 0, 1])
+
+    def test_a_batch_that_drops_times_does_not_settle(self):
+        r = self.readout(10.0)                                      # any movement is within this tolerance
+        self.assertFalse(r['batches'][-1]['diagrams']['precipitation vs gauge']['converged'])
+        self.assertEqual(r['stop']['reason'], 'no more runs')
+
+    def test_dropped_times_block_settling_in_either_batch(self):
+        dropped = dict(entry(0.01), times_dropped=2)
+        self.assertFalse(cv.settled([entry(None), dropped, entry(0.01)], 2, 0.1))
+        self.assertFalse(cv.settled([entry(None), entry(0.01), dropped], 2, 0.1))
+        self.assertTrue(cv.settled([entry(None), dict(entry(0.01), times_dropped=0), entry(0.01)], 2, 0.1))
+
+
 SAME_ON_SHARED = {'r1': {0: 1.0, 1: 2.0, 2: 3.0}, 'r2': {0: 1.0, 1: 2.0}}
 TWO_LEVELS = {'r1': {'scheme': 'a'}, 'r2': {'scheme': 'b'}}
 
