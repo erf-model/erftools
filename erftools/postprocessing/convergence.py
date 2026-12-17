@@ -131,9 +131,9 @@ UNSET = '<unset>'
 
 
 def read_inputs(path):
-    """{key: value} of an ERF inputs file, read with erftools' parser (erftools.inputs.parse_input), not ERF's; a list value is joined with single
-    spaces. That parser cuts a line at a '#' even inside double quotes, where write_member_inputs does not, so a quoted value holding '#' reads
-    back cut short."""
+    """{key: value} of an ERF inputs file, read with erftools' parser (erftools.inputs.parse_input), which reads it as ERF does in all but the
+    few forms its docstring lists: a '#' inside double quotes is kept, the files named by FILE = <name> are read in, and a key set twice
+    where ERF would abort raises ValueError. A list value is joined with single spaces."""
     from erftools.inputs import parse_input
     pp = parse_input(path)
     return {k: ' '.join(v) if isinstance(v, list) else v for k, v in pp.items()}
