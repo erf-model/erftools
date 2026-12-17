@@ -248,6 +248,66 @@ class DroppedTimes(unittest.TestCase):
         self.assertTrue(cv.settled([entry(None), dict(entry(0.01), times_dropped=0), entry(0.01)], 2, 0.1))
 
 
+class Leading(unittest.TestCase):
+    """The leading axis: none while no axis explains any spread; the previous leader keeps the lead unless another axis's share passes its share by
+    more than the margin, so a near-tie does not swap the lead by noise."""
+    def test_no_spread_has_no_leading_axis(self):
+        self.assertIsNone(cv.leading_axis({'boundary_layer': 0.0, 'scheme': 0.0}, None, 0.0))
+        self.assertIsNone(cv.leading_axis({}, None, 0.0))
+
+    def test_the_largest_share_leads_when_there_was_no_leader(self):
+        self.assertEqual(cv.leading_axis({'a': 0.2, 'b': 0.7}, None, 0.1), 'b')
+
+    def test_a_lead_within_the_margin_stays_with_the_previous_leader(self):
+        self.assertEqual(cv.leading_axis({'a': 0.40, 'b': 0.45}, 'a', 0.1), 'a')
+        self.assertEqual(cv.leading_axis({'a': 0.40, 'b': 0.401}, 'a', 0.0), 'b')
+        self.assertEqual(cv.leading_axis({'a': 0.40, 'b': 0.40}, 'a', 0.0), 'a')      # an exact tie keeps it
+
+    def test_a_lead_past_the_margin_moves(self):
+        self.assertEqual(cv.leading_axis({'a': 0.30, 'b': 0.45}, 'a', 0.1), 'b')
+
+    def readout(self, shares_by_batch, margin):
+        """A readout whose 'mean' aggregate gives the scheme and boundary-layer spreads asked for in each batch."""
+        levels = {f'r{i}': {'p': 'x' if i % 2 else 'y', 'q': 'x' if i % 4 < 2 else 'y'} for i in range(8)}
+        r = cv.batch_readout([['r0', 'r1', 'r2', 'r3'], ['r4', 'r5'], ['r6', 'r7']],
+                             {'d': dict(obs=obs(), series={n: {h: v + shares_by_batch(n) for h, v in obs().items()} for n in levels},
+                                        aggregate='mean')}, levels, tolerance=10.0, cap=3, lead_margin=margin)
+        return [b['diagrams']['d'] for b in r['batches']]
+
+    def test_the_margin_stops_a_near_tie_from_swapping_the_lead(self):
+        # p and q each split the runs in two; p's effect is a hair larger than q's in the first batch, q's a hair larger after
+        effect = lambda n, a, b: a * (1 if n in ('r1', 'r3', 'r5', 'r7') else -1) + b * (1 if n in ('r0', 'r1', 'r4', 'r5') else -1)
+        flips = lambda n: effect(n, 1.0, 0.99) if n in ('r0', 'r1', 'r2', 'r3') else effect(n, 0.99, 1.0) * 1.02
+        swapping = self.readout(flips, 0.0)
+        held = self.readout(flips, 0.05)
+        self.assertEqual([x['leading_axis'] for x in swapping][:1], ['p'])
+        self.assertTrue(any(x['leading_axis_changed'] for x in swapping))
+        self.assertEqual([x['leading_axis'] for x in held], ['p', 'p', 'p'])
+        self.assertFalse(any(x['leading_axis_changed'] for x in held))
+        self.assertTrue(held[-1]['converged'])
+
+    def test_the_runner_up_and_the_lead_gap_are_reported(self):
+        x = self.readout(lambda n: 2.0 * (n in ('r1', 'r3', 'r5', 'r7')) + 0.5 * (n in ('r0', 'r1', 'r4', 'r5')), 0.0)[-1]
+        self.assertEqual((x['leading_axis'], x['runner_up']), ('p', 'q'))
+        self.assertAlmostEqual(x['lead_gap'], x['shares']['p'] - x['shares']['q'], places=12)
+
+    def test_the_first_batch_with_spread_is_not_a_change_of_lead(self):
+        # the first batch's runs agree (no spread, so no leader); the second batch's add a scheme spread
+        levels = {'s_a1': {'boundary_layer': 'x', 'scheme': 'a'}, 's_a2': {'boundary_layer': 'x', 'scheme': 'a'},
+                  's_b1': {'boundary_layer': 'x', 'scheme': 'b'}}
+        series = {'s_a1': run(), 's_a2': run(), 's_b1': run(1.5)}
+        r = cv.batch_readout([['s_a1', 's_a2'], ['s_b1']], {'d': dict(obs=obs(), series=series, aggregate='mean')}, levels, tolerance=10.0, cap=2)
+        first, second = (b['diagrams']['d'] for b in r['batches'])
+        self.assertIsNone(first['leading_axis'])
+        self.assertEqual((second['leading_axis'], second['leading_axis_changed']), ('scheme', False))
+
+    def test_the_margin_is_checked(self):
+        for margin in (-0.1, 1.0, True, '0.1'):
+            with self.assertRaises(cv.ConvergenceError) as cm:
+                cv.batch_readout(Readout.BATCHES, diagrams(), LEVELS, tolerance=0.1, cap=4, lead_margin=margin)
+            self.assertEqual(cm.exception.code, 'bad_lead_margin', margin)
+
+
 SAME_ON_SHARED = {'r1': {0: 1.0, 1: 2.0, 2: 3.0}, 'r2': {0: 1.0, 1: 2.0}}
 TWO_LEVELS = {'r1': {'scheme': 'a'}, 'r2': {'scheme': 'b'}}
 
