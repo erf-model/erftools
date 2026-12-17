@@ -317,8 +317,9 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap, lead_margin=0.0)
     lead_margin: how far another axis's share must pass the leading axis's before the lead moves (leading_axis); 0, the default, moves it on
     any larger share. Each entry reports the leading axis (None while no axis explains any spread), the runner-up and lead_gap, the leader's
     share minus the runner-up's (negative when the margin holds the lead against a larger share), and times_dropped, the common times lost
-    since the last batch. The lead is compared with the last batch that had one: a batch with no leader after one had led, and a different
-    leader after that, are each a change; only the first leader of all is not.
+    since the last batch. The lead is compared with the last batch that had one: a different leader after a gap is a change; losing the lead
+    is a change once, in the first batch with no leader, so a diagram whose runs come to agree can still settle; the first leader of all is
+    not a change.
 
     Returns {'tolerance', 'cap', 'batches': [{batch, n_runs, added, duplicates, diagrams: {name: entry}, all_converged}],
     'stop': {reason ('converged', 'cap' or 'no more runs'), batch, n_runs, slowest}}.
@@ -361,7 +362,10 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap, lead_margin=0.0)
                 moved, most, new, changed, dropped = None, None, [], False, 0
             else:
                 moved, most, new = movement(before['points'], points)
-                changed = previous is not None and leading != previous     # losing the lead, or a new one; only the very first leader is not
+                if leading is None:                          # losing the lead is a change once: later batches with no spread are not
+                    changed = before['leading_axis'] is not None
+                else:                                        # a different leader from the last one is; the very first leader is not
+                    changed = previous is not None and leading != previous
                 dropped = before['n_times'] - n_times        # a new run lacking a sample shrinks every series' common times: every point moves
             entry['diagrams'][name] = dict(n_times=n_times, times_dropped=dropped, points=points, moved_max=moved, moved_most=most,
                                            new_points=new, shares=shares, leading_axis=leading, runner_up=runner_up, lead_gap=gap,
