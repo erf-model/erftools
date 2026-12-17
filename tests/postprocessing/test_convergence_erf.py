@@ -152,6 +152,29 @@ class Members(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 cv.write_member_inputs(base, members, Path(d) / 'm')
 
+    def test_one_existing_member_file_writes_none_of_the_others(self):
+        with tempfile.TemporaryDirectory() as d:
+            base, out = Path(d) / 'inputs', Path(d) / 'm'
+            base.write_text(BASE)
+            members = cv.factorial_members({'erf.moisture_model': ['kessler', 'morrison', 'wsm6']})
+            (out / 'wsm6').mkdir(parents=True)
+            (out / 'wsm6' / 'inputs').write_text('kept\n')            # the last member's file is already there
+            with self.assertRaises(FileExistsError) as cm:
+                cv.write_member_inputs(base, members, out)
+            self.assertIn('wsm6', str(cm.exception))
+            self.assertEqual(sorted(p.relative_to(out).as_posix() for p in out.rglob('*')), ['wsm6', 'wsm6/inputs'])
+            self.assertEqual((out / 'wsm6' / 'inputs').read_text(), 'kept\n')
+
+    def test_a_member_folder_that_is_a_file_writes_none_of_the_others(self):
+        with tempfile.TemporaryDirectory() as d:
+            base, out = Path(d) / 'inputs', Path(d) / 'm'
+            base.write_text(BASE)
+            out.mkdir()
+            (out / 'wsm6').write_text('a file, not a folder\n')
+            with self.assertRaises(FileExistsError):
+                cv.write_member_inputs(base, cv.factorial_members({'erf.moisture_model': ['kessler', 'wsm6']}), out)
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ['wsm6'])
+
 
 TRICKY = """amr.n_cell = 64 \\
              64 \\
