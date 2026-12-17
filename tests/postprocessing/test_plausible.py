@@ -41,6 +41,23 @@ class Fill(Base):
         st = pl.read_station(self.station({'temp': with_rows(-990.0, (2,), 275.0)}))
         self.assertEqual(st['masked'][('temp', 10)], {'fill': 0, 'out_of_range': 1, 'n': 13})
 
+    def test_a_fill_mixed_in_with_more_weight_is_out_of_range_not_fill(self):
+        # half -999 and half 280 K arrives as about -360: masked by the temperature range, counted as out of range, and a column of it is
+        # refused (check the ERF output) rather than falling through as an all-fill column does
+        mixed = 0.5 * -999.0 + 0.5 * 280.0
+        st = pl.read_station(self.station({'temperature_2m': lambda i: mixed, 'temp': lambda i: 276.0}))
+        self.assertEqual(st['masked'][('temperature_2m', None)], {'fill': 0, 'out_of_range': 13, 'n': 13})
+        with self.assertRaises(ValueError) as cm:
+            pl.station_series(self.station({'temp': lambda i: 276.0, 'temperature_2m': lambda i: mixed}), [self.met], 'temperature',
+                              outdir=self.d)
+        self.assertIn('check the ERF output', str(cm.exception))
+
+    def test_the_note_and_the_docstring_say_the_fill_count_covers_only_values_near_the_fill(self):
+        for text in (pl.MASKING, ' '.join(pl.read_station.__doc__.split())):
+            with self.subTest(text=text[:40]):
+                self.assertIn('Only values within 2 of -999 count as fill', text)
+                self.assertIn('counted as out of range', text)
+
     def test_an_all_fill_diagnostic_still_falls_back(self):
         rec = pl.station_series(self.station({'temp': lambda i: 275.0, 'temperature_2m': lambda i: -998.67}), [self.met], 'temperature',
                                 outdir=self.d)
