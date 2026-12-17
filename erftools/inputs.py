@@ -1,6 +1,7 @@
 import sys
 import warnings
 from datetime import datetime
+from pathlib import Path
 from dateutil import parser
 
 import click
@@ -96,33 +97,15 @@ def _tokens(text, fpath):
     return tokens
 
 
-def parse_input(fpath):
-    """{key: value or [values]} of an ERF inputs file, read by AMReX ParmParse's rules:
-
-    - '#' starts a comment that runs to the end of the line (outside double quotes). AMReX starts one only between tokens, so it reads
-      `1#x` as one value; this parser, like erftools before it, cuts at the '#';
-    - a backslash continues a definition onto the next line only as the line's last character and between tokens (after a space, '=',
-      a closing quote, or the closing bracket of a value that opens with a bracket); one attached to a value is part of that value (`1\\`
-      and `f(1)\\` keep it), and one standing alone anywhere else is an error;
-    - a value that starts with a double quote runs to the closing quote, across lines; a '#' inside it is not a comment;
-    - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
-      line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
-      line break before it;
-    - `(...)`, `[...]`, `{...}` and triple-quoted values that hold spaces are split at them, where AMReX reads each as one value; ERF's
-      inputs files rarely use them, and erftools' parser has always split them;
-    - a definition runs until the next `key =`, so one line may hold several, and the spaces around '=' are optional;
-    - any other value on a new line is an error, as AMReX aborts on it ("Multiple lines ... Must use \\ for line continuation").
-
-    A single value is returned as a string with its quotes stripped; several as a list. A key defined twice keeps its last value.
-    """
+def _definitions(fpath):
+    """[(key, [values])] of one inputs file, in order, by the rules in parse_input; FILE and UNSET are returned as written."""
     with open(fpath, 'r', newline='') as f:
         tokens = _tokens(f.read(), fpath)                # (token, a counted line break since the token before)
-    pp, key, vals = {}, None, []
+    defs, key, vals = [], None, []
 
     def close():
         if key is not None:
-            single = len(vals) == 1
-            pp[key] = vals[0].strip('"').strip("'") if single else list(vals)
+            defs.append((key, list(vals)))
 
     i = 0
     while i < len(tokens):
@@ -143,7 +126,81 @@ def parse_input(fpath):
         vals.append(tok)
         i += 1
     close()
+    return defs
+
+
+def parse_input(fpath):
+    """{key: value or [values]} of an ERF inputs file, read by AMReX ParmParse's rules:
+
+    - '#' starts a comment that runs to the end of the line (outside double quotes). AMReX starts one only between tokens, so it reads
+      `1#x` as one value; this parser, like erftools before it, cuts at the '#';
+    - a backslash continues a definition onto the next line only as the line's last character and between tokens (after a space, '=',
+      a closing quote, or the closing bracket of a value that opens with a bracket); one attached to a value is part of that value (`1\\`
+      and `f(1)\\` keep it), and one standing alone anywhere else is an error;
+    - a value that starts with a double quote runs to the closing quote, across lines; a '#' inside it is not a comment;
+    - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
+      line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
+      line break before it;
+    - `(...)`, `[...]`, `{...}` and triple-quoted values that hold spaces are split at them, where AMReX reads each as one value; ERF's
+      inputs files rarely use them, and erftools' parser has always split them;
+    - a definition runs until the next `key =`, so one line may hold several, and the spaces around '=' are optional;
+    - any other value on a new line is an error, as AMReX aborts on it ("Multiple lines ... Must use \\ for line continuation").
+
+    Across files, as ERF reads them (ERF_InputsName.H, which ERF's main runs before ParmParse):
+
+    - `FILE = <name>` reads that file in its place (a FILE with more than one value is an ordinary key). The name is taken relative to the
+      directory of the file that includes it, which is where ERF opens it when run from the deck's directory; ERF itself opens it from the
+      run directory, with $AMREX_INPUTS_FILE_PREFIX in front. A file that includes itself, directly or through others, is an error;
+    - a key set again overrides the first setting only when that setting came from a file included earlier by this file or by one that
+      includes it (a base deck included first, then overridden). A key set twice in one file, in two files included side by side, or in a
+      file and then in a file it includes afterwards is an error, as ERF aborts on it ("Duplicate inputs detected");
+    - `UNSET = <keys>` drops the keys, which may then be set again.
+
+    Not followed: `[name]` table headers, and the `#if AMREX_SPACEDIM` / `#ifdef AMREX_USE_GPU` regions ParmParse applies (read here as
+    comments, so both branches are read). ERF's example inputs use neither.
+
+    A single value is returned as a string, several as a list; quotes are stripped from each value.
+    """
+    pp, seen = {}, {}
+    _read_definitions(Path(fpath), pp, seen, dict(includes=[], open_files=[], next_include=0))
     return pp
+
+
+def _unquote(v):
+    return v.strip('"').strip("'")
+
+
+def _is_override(first, includes):
+    """Whether a key set where `includes` are open (include instances, outermost first) overrides its setting where `first` were open: it
+    does when that setting came from a file included earlier by this file or one that includes it (ERF_InputsName.H, is_override)."""
+    return len(first) > len(includes) and first[:len(includes)] == includes
+
+
+def _read_definitions(path, pp, seen, state):
+    """Add one file's definitions, and those of the files it includes, to pp; seen holds {key: (file, include instances open)}."""
+    canonical = path.resolve()
+    if canonical in state['open_files']:
+        raise ValueError(f'{path}: the file includes itself (FILE = ...)')
+    state['open_files'].append(canonical)
+    state['includes'].append(state['next_include'])
+    state['next_include'] += 1
+    for key, vals in _definitions(path):
+        if key == 'FILE' and len(vals) == 1:
+            _read_definitions(path.parent / _unquote(vals[0]), pp, seen, state)
+            continue
+        if key == 'UNSET':
+            for k in vals:
+                seen.pop(k, None)
+                pp.pop(k, None)
+            continue
+        here = list(state['includes'])
+        if key in seen and not _is_override(seen[key][1], here):
+            raise ValueError(f'{path}: {key} is set again (first in {seen[key][0]}); ERF aborts on duplicate inputs')
+        seen[key] = (path, here)
+        pp[key] = _unquote(vals[0]) if len(vals) == 1 else [_unquote(v) for v in vals]
+    state['includes'].pop()
+    state['open_files'].pop()
+
 
 class ERFInputs(object):
     """Input data container with validation and output"""

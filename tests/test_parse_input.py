@@ -89,6 +89,9 @@ class Definitions(unittest.TestCase):
     def test_a_hash_inside_quotes_is_not_a_comment(self):
         self.assertEqual(parse('erf.title = "run # 3"  # a comment\n'), {'erf.title': 'run # 3'})
 
+    def test_quotes_are_stripped_from_each_value_of_a_list(self):
+        self.assertEqual(parse('erf.names = "a b" "c" d\n'), {'erf.names': ['a b', 'c', 'd']})
+
 
 
 class Tokens(unittest.TestCase):
@@ -147,10 +150,62 @@ class Tokens(unittest.TestCase):
         self.assertEqual(parse('a = f(1) (2)\\\n3\n'), {'a': ['f(1)', '(2)', '3']})
 
 
+
+def parse_files(files, top='inputs'):
+    """parse_input of `top` in a folder holding `files` ({relative name: text})."""
+    with tempfile.TemporaryDirectory() as d:
+        for name, text in files.items():
+            (Path(d) / name).parent.mkdir(parents=True, exist_ok=True)
+            (Path(d) / name).write_text(text)
+        return inputs.parse_input(Path(d) / top)
+
+
+class FilesAndDuplicates(unittest.TestCase):
+    """FILE = <name> includes, and keys set twice, as ERF reads them (ERF_InputsName.H): ERF aborts on a duplicate unless it overrides a
+    setting from a file included earlier."""
+    def test_an_included_file_is_read_in_its_place(self):
+        self.assertEqual(parse_files({'inputs': 'a = 1\nFILE = common\nc = 3\n', 'common': 'b = 2\n'}), {'a': '1', 'b': '2', 'c': '3'})
+
+    def test_a_key_from_an_earlier_include_may_be_overridden(self):
+        self.assertEqual(parse_files({'inputs': 'FILE = inputs_base\nerf.fixed_dt = 2.0\n', 'inputs_base': 'erf.fixed_dt = 1.0\nb = 2\n'}),
+                         {'erf.fixed_dt': '2.0', 'b': '2'})
+
+    def test_an_override_reaches_through_nested_includes(self):
+        files = {'inputs': 'FILE = mid\na = 3\n', 'mid': 'FILE = base\na = 2\n', 'base': 'a = 1\n'}
+        self.assertEqual(parse_files(files), {'a': '3'})
+
+    def test_a_key_set_twice_in_one_file_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, 'erf.fixed_dt is set again'):
+            parse('erf.fixed_dt = 1.0\nerf.fixed_dt = 2.0\n')
+
+    def test_a_key_set_and_then_included_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, 'a is set again'):
+            parse_files({'inputs': 'a = 1\nFILE = later\n', 'later': 'a = 2\n'})
+
+    def test_a_key_in_two_files_included_side_by_side_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, 'a is set again'):
+            parse_files({'inputs': 'FILE = one\nFILE = two\n', 'one': 'a = 1\n', 'two': 'a = 2\n'})
+
+    def test_unset_lets_a_key_be_set_again(self):
+        self.assertEqual(parse('a = 1\nUNSET = a\na = 2\n'), {'a': '2'})
+        self.assertEqual(parse('a = 1\nb = 2\nUNSET = a\n'), {'b': '2'})
+
+    def test_an_include_is_found_next_to_the_file_that_names_it(self):
+        files = {'deck/inputs': 'FILE = sub/common\n', 'deck/sub/common': 'FILE = more\n', 'deck/sub/more': 'a = 1\n'}
+        self.assertEqual(parse_files(files, top='deck/inputs'), {'a': '1'})
+
+    def test_a_file_that_includes_itself_is_an_error(self):
+        with self.assertRaisesRegex(ValueError, 'includes itself'):
+            parse_files({'inputs': 'FILE = other\n', 'other': 'FILE = inputs\n'})
+
+    def test_a_file_with_two_values_is_an_ordinary_key(self):
+        self.assertEqual(parse('FILE = a b\n'), {'FILE': ['a', 'b']})
+
+
 class Unchanged(unittest.TestCase):
     """What parse_input did right before the fix, kept."""
-    def test_comments_quotes_lists_and_the_last_definition(self):
-        self.assertEqual(parse("# header\nerf.plot_file_1 = 'plt'  # name\namr.n_cell = 32 32 16\nerf.fixed_dt = 1.0\nerf.fixed_dt = 2.0\n"),
+    def test_comments_quotes_and_lists(self):
+        self.assertEqual(parse("# header\nerf.plot_file_1 = 'plt'  # name\namr.n_cell = 32 32 16\nerf.fixed_dt = 2.0\n"),
                          {'erf.plot_file_1': 'plt', 'amr.n_cell': ['32', '32', '16'], 'erf.fixed_dt': '2.0'})
 
     def test_the_method_agrees(self):
