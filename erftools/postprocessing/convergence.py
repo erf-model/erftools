@@ -131,7 +131,9 @@ UNSET = '<unset>'
 
 
 def read_inputs(path):
-    """{key: value} of an ERF inputs file, read with ERF's own parser (erftools.inputs); a list value is joined with single spaces."""
+    """{key: value} of an ERF inputs file, read with erftools' parser (erftools.inputs.parse_input), not ERF's; a list value is joined with single
+    spaces. That parser cuts a line at a '#' even inside double quotes, where write_member_inputs does not, so a quoted value holding '#' reads
+    back cut short."""
     from erftools.inputs import parse_input
     pp = parse_input(path)
     return {k: ' '.join(v) if isinstance(v, list) else v for k, v in pp.items()}
@@ -150,6 +152,9 @@ def ensemble_axes(runs, known=ERF_AXES):
     differs in every run (more than two runs) is an identifier, such as an output name, not an axis; a known key never is, since one run per
     scheme is a fresh first batch. The known keys' values are compared lower-cased, as ERF reads them case-insensitively; other values as written.
     axes: {name: {'key', 'folded'}}; levels: {run: {axis name: value (lower-cased for a known key), or '<unset>'}}.
+
+    Call it on the whole ensemble, every run of every batch, not on the runs so far: with two runs every key that varies splits them the same
+    way, so all of them fold into one axis, and an identifier is told from an axis only with more than two runs.
     """
     names = list(runs)
     keys = sorted({k for r in names for k in runs[r]})
