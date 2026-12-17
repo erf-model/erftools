@@ -1,6 +1,7 @@
 import sys
 import warnings
 from datetime import datetime
+from pathlib import Path
 from dateutil import parser
 
 import click
@@ -52,44 +53,153 @@ def to_datetime(dt):
     return parser.parse(dt)
 
 
+def _tokens(text, fpath):
+    """[(token, whether a counted line break comes before it)] of an inputs file, scanned as AMReX ParmParse scans it: between tokens, '#'
+    starts a comment whose line break is not counted, and a backslash right before a line break joins the lines; '=' is a token of its own;
+    a token that starts with a double quote runs to the closing quote, across lines, and keeps its quotes; a value that starts with '(',
+    '[' or '{' ends at its matching closing bracket, across the spaces where this parser splits it, so a backslash and a line break
+    right after that bracket join the lines (`(1 2)\\` does; `f(1)\\` keeps its backslash). Unlike AMReX, '#' also ends a token that it
+    touches (`1#x` is the value 1 and a comment), and a parenthesised, bracketed or braced value or a triple-quoted string that holds
+    spaces is split at them, where AMReX reads each as one token (as erftools' parser did before)."""
+    tokens, i, n, line_break = [], 0, len(text), False
+    depth = 0                                            # open brackets of a value that started with one
+    while i < n:
+        ch = text[i]
+        if ch == '#':                                    # a comment: its line break is consumed, not counted
+            end = text.find('\n', i)
+            i = n if end < 0 else end + 1
+        elif ch == '\\' and text.startswith(('\n', '\r'), i + 1):  # a backslash between tokens, right before a line break: joined
+            i += 3 if text.startswith('\r\n', i + 1) else 2
+        elif ch.isspace():
+            line_break = line_break or ch == '\n'
+            i += 1
+        else:
+            if ch == '=':
+                end, depth = i + 1, 0
+            elif ch == '"':
+                end = text.find('"', i + 1) + 1
+                if end == 0:
+                    raise ValueError(f'{fpath}: a double quote that is never closed')
+            else:
+                end, closed = i, -1
+                while end < n and not text[end].isspace() and text[end] not in '=#':
+                    c = text[end]
+                    if c == '\\' and closed == end - 1 and text.startswith(('\n', '\r'), end + 1):
+                        break                    # AMReX ends a bracket-opened value at its matching bracket: this backslash joins
+                    if c in '([{' and (depth or end in (i, closed + 1)):
+                        depth += 1
+                    elif c in ')]}' and depth:
+                        depth -= 1
+                        closed = end if not depth else closed
+                    end += 1
+            tokens.append((text[i:end], line_break))
+            line_break, i = False, end
+    return tokens
+
+
+def _definitions(fpath):
+    """[(key, [values])] of one inputs file, in order, by the rules in parse_input; FILE and UNSET are returned as written."""
+    with open(fpath, 'r', newline='') as f:
+        tokens = _tokens(f.read(), fpath)                # (token, a counted line break since the token before)
+    defs, key, vals = [], None, []
+
+    def close():
+        if key is not None:
+            defs.append((key, list(vals)))
+
+    i = 0
+    while i < len(tokens):
+        tok, starts_line = tokens[i]
+        if i + 1 < len(tokens) and tokens[i + 1][0] == '=' and tok != '=':
+            close()
+            key, vals = tok, []
+            i += 2
+            continue
+        if tok == '=':
+            raise ValueError(f'{fpath}: "=" without a key')
+        if key is None:
+            raise ValueError(f'{fpath}: a value, {tok}, before any key')
+        if tok == '\\':
+            raise ValueError(f'{fpath}: {key} has a \\ that is not the last character of its line')
+        if starts_line:
+            raise ValueError(f'{fpath}: {key} continues on a new line ({tok}) without a \\ at the end of the line before')
+        vals.append(tok)
+        i += 1
+    close()
+    return defs
+
+
 def parse_input(fpath):
-    """{key: value or [values]} of an ERF inputs file: comments stripped, a line ending in a backslash continued on the next."""
-    pp = {}
-    with open(fpath,'r') as f:
-        prevline = ''
-        for line in f:
-            line = line.strip()
+    """{key: value or [values]} of an ERF inputs file, read by AMReX ParmParse's rules:
 
-            # strip comments
-            try:
-                trailingcomment = line.index('#')
-            except ValueError:
-                pass
-            else:
-                line = line[:trailingcomment].rstrip()
-            if line == '':
-                continue
+    - '#' starts a comment that runs to the end of the line (outside double quotes). AMReX starts one only between tokens, so it reads
+      `1#x` as one value; this parser, like erftools before it, cuts at the '#';
+    - a backslash continues a definition onto the next line only as the line's last character and between tokens (after a space, '=',
+      a closing quote, or the closing bracket of a value that opens with a bracket); one attached to a value is part of that value (`1\\`
+      and `f(1)\\` keep it), and one standing alone anywhere else is an error;
+    - a value that starts with a double quote runs to the closing quote, across lines; a '#' inside it is not a comment;
+    - a line that ends in a comment also continues: AMReX consumes a comment's line break without counting it, so a bare value on the next
+      line joins the definition (`amr.n_cell = 576 1  # note` then `600` is 576 1 600). A comment-only line neither counts nor undoes the
+      line break before it;
+    - `(...)`, `[...]`, `{...}` and triple-quoted values that hold spaces are split at them, where AMReX reads each as one value; ERF's
+      inputs files rarely use them, and erftools' parser has always split them;
+    - a definition runs until the next `key =`, so one line may hold several, and the spaces around '=' are optional;
+    - any other value on a new line is an error, as AMReX aborts on it ("Multiple lines ... Must use \\ for line continuation").
 
-            # allow multiline
-            if line.endswith('\\'):
-                prevline += ' ' + line
-                continue
-            elif prevline != '':
-                line = prevline + ' ' + line
-                prevline = ''
+    Across files, as ERF reads them (ERF_InputsName.H, which ERF's main runs before ParmParse):
 
-            # finally parse
-            split = line.split('=')
-            key = split[0].rstrip()
-            val = split[1].lstrip()
-            vals = val.split()
-            if len(vals) == 1:
-                val = vals[0]
-                val = val.strip('"').strip("'")
-                pp[key] = val
-            else:
-                pp[key] = vals
+    - `FILE = <name>` reads that file in its place (a FILE with more than one value is an ordinary key). The name is taken relative to the
+      directory of the file that includes it, which is where ERF opens it when run from the deck's directory; ERF itself opens it from the
+      run directory, with $AMREX_INPUTS_FILE_PREFIX in front. A file that includes itself, directly or through others, is an error;
+    - a key set again overrides the first setting only when that setting came from a file included earlier by this file or by one that
+      includes it (a base deck included first, then overridden). A key set twice in one file, in two files included side by side, or in a
+      file and then in a file it includes afterwards is an error, as ERF aborts on it ("Duplicate inputs detected");
+    - `UNSET = <keys>` drops the keys, which may then be set again.
+
+    Not followed: `[name]` table headers, and the `#if AMREX_SPACEDIM` / `#ifdef AMREX_USE_GPU` regions ParmParse applies (read here as
+    comments, so both branches are read). ERF's example inputs use neither.
+
+    A single value is returned as a string, several as a list; quotes are stripped from each value.
+    """
+    pp, seen = {}, {}
+    _read_definitions(Path(fpath), pp, seen, dict(includes=[], open_files=[], next_include=0))
     return pp
+
+
+def _unquote(v):
+    return v.strip('"').strip("'")
+
+
+def _is_override(first, includes):
+    """Whether a key set where `includes` are open (include instances, outermost first) overrides its setting where `first` were open: it
+    does when that setting came from a file included earlier by this file or one that includes it (ERF_InputsName.H, is_override)."""
+    return len(first) > len(includes) and first[:len(includes)] == includes
+
+
+def _read_definitions(path, pp, seen, state):
+    """Add one file's definitions, and those of the files it includes, to pp; seen holds {key: (file, include instances open)}."""
+    canonical = path.resolve()
+    if canonical in state['open_files']:
+        raise ValueError(f'{path}: the file includes itself (FILE = ...)')
+    state['open_files'].append(canonical)
+    state['includes'].append(state['next_include'])
+    state['next_include'] += 1
+    for key, vals in _definitions(path):
+        if key == 'FILE' and len(vals) == 1:
+            _read_definitions(path.parent / _unquote(vals[0]), pp, seen, state)
+            continue
+        if key == 'UNSET':
+            for k in vals:
+                seen.pop(k, None)
+                pp.pop(k, None)
+            continue
+        here = list(state['includes'])
+        if key in seen and not _is_override(seen[key][1], here):
+            raise ValueError(f'{path}: {key} is set again (first in {seen[key][0]}); ERF aborts on duplicate inputs')
+        seen[key] = (path, here)
+        pp[key] = _unquote(vals[0]) if len(vals) == 1 else [_unquote(v) for v in vals]
+    state['includes'].pop()
+    state['open_files'].pop()
 
 
 class ERFInputs(object):
