@@ -301,6 +301,36 @@ class Leading(unittest.TestCase):
         self.assertIsNone(first['leading_axis'])
         self.assertEqual((second['leading_axis'], second['leading_axis_changed']), ('scheme', False))
 
+    def test_a_gap_exactly_at_the_margin_keeps_the_previous_leader(self):
+        self.assertEqual(cv.leading_axis({'a': 0.25, 'b': 0.5}, 'a', 0.25), 'a')          # 0.5 - 0.25 is exactly 0.25 in binary
+
+    def test_an_exact_tie_with_no_previous_leader_goes_to_the_first_axis_alphabetically(self):
+        self.assertEqual(cv.leading_axis({'b': 0.5, 'a': 0.5}, None, 0.0), 'a')
+        self.assertEqual(cv.leading_axis({'a': 0.5, 'b': 0.5}, None, 0.0), 'a')
+
+    def test_a_previous_leader_with_no_share_does_not_keep_the_lead(self):
+        self.assertEqual(cv.leading_axis({'a': 0.0, 'b': 0.05}, 'a', 0.1), 'b')
+        self.assertEqual(cv.leading_axis({'a': 1e-20, 'b': 0.05}, 'a', 0.1), 'b')
+
+    def test_rounding_noise_is_no_spread(self):
+        self.assertIsNone(cv.leading_axis({'p': 1.2e-32, 'q': 8.2e-33}, 'p', 0.0))
+
+    # Offsets that give batch 1 a pure p spread, batch 2 a spread neither axis explains, and batch 3 a pure q spread: integers on top of the
+    # observations, so the shares that should be 0 come out as rounding noise.
+    THROUGH_NONE = {'r0': -1, 'r1': 1, 'r2': -1, 'r3': 1, 'r4': 2, 'r5': -2, 'r6': 1, 'r7': 1}
+
+    def test_a_lead_that_moves_through_a_batch_with_no_leader_is_a_change(self):
+        through = self.readout(self.THROUGH_NONE.get, 0.0)
+        self.assertEqual([x['leading_axis'] for x in through], ['p', None, 'q'])
+        self.assertEqual([x['leading_axis_changed'] for x in through], [False, True, True])
+        self.assertFalse(through[-1]['converged'])
+
+    def test_a_lead_that_comes_back_after_a_batch_with_no_leader_is_not_a_change(self):
+        back = dict(self.THROUGH_NONE, r6=-1, r7=1)           # batch 3 restores the p split instead
+        x = self.readout(back.get, 0.0)
+        self.assertEqual([y['leading_axis'] for y in x], ['p', None, 'p'])
+        self.assertFalse(x[-1]['leading_axis_changed'])
+
     def test_the_margin_is_checked(self):
         for margin in (-0.1, 1.0, True, '0.1'):
             with self.assertRaises(cv.ConvergenceError) as cm:
