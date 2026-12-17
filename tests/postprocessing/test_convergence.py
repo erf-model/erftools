@@ -331,6 +331,19 @@ class Leading(unittest.TestCase):
         self.assertEqual([y['leading_axis'] for y in x], ['p', None, 'p'])
         self.assertFalse(x[-1]['leading_axis_changed'])
 
+    def test_losing_the_lead_is_a_change_once_and_agreement_can_then_settle(self):
+        # batch 1 a pure p spread, then batches whose spread neither axis explains: offsets 0 for r6..r9 keep both shares rounding noise
+        offsets = dict(self.THROUGH_NONE, r6=0, r7=0, r8=0, r9=0)
+        levels = {f'r{i}': {'p': 'x' if i % 2 else 'y', 'q': 'x' if i % 4 < 2 else 'y'} for i in range(10)}
+        r = cv.batch_readout([['r0', 'r1', 'r2', 'r3'], ['r4', 'r5'], ['r6', 'r7'], ['r8', 'r9']],
+                             {'d': dict(obs=obs(), series={n: {h: v + offsets[n] for h, v in obs().items()} for n in levels},
+                                        aggregate='mean')}, levels, tolerance=10.0, cap=4)
+        x = [b['diagrams']['d'] for b in r['batches']]
+        self.assertEqual([y['leading_axis'] for y in x], ['p', None, None, None])
+        self.assertEqual([y['leading_axis_changed'] for y in x], [False, True, False, False])
+        self.assertEqual([y['converged'] for y in x], [False, False, False, True])
+        self.assertEqual((r['stop']['reason'], r['stop']['batch']), ('converged', 4))
+
     def test_the_margin_is_checked(self):
         for margin in (-0.1, 1.0, True, '0.1'):
             with self.assertRaises(cv.ConvergenceError) as cm:
