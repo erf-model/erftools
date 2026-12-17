@@ -98,7 +98,9 @@ def outside_text(lo, hi):
 MASKING = (f'Masked as missing: ERF\'s fill value {MISSING:g} (and values within {FILL_BAND:g} of it, where the station sampler mixed it '
            'with valid cells), and values outside each field\'s physical range ('
            + '; '.join(f'{k} {bounds_text(lo, hi)}' for k, (lo, hi) in PLAUSIBLE.items())
-           + '). A wrong value that looks physical, such as a uniformly cold 2 m temperature, is not detected.')
+           + f'). Only values within {FILL_BAND:g} of {MISSING:g} count as fill: a fill mixed in with more weight (half {MISSING:g} and half '
+           '280 K arrives as about -360) is counted as out of range, and a column of those is an ERF output to check, not a field to fall '
+           'through. A wrong value that looks physical, such as a uniformly cold 2 m temperature, is not detected.')
 ARM_KINDS = {'accum_nrt': 'interval', 'pluvio_bucket_nrt': 'sample', 'tbrg_precip_total_corr': 'interval'}
 
 
@@ -111,7 +113,9 @@ def read_station(path):
     above terrain in m; None for a 2-D field). A column ERF marks NOT AVAILABLE is left out.
 
     Values that are ERF's fill (within FILL_BAND of MISSING) or outside the field's PLAUSIBLE range are set to NaN, and counted in
-    'masked': {(field, height): {'fill', 'out_of_range', 'n'}}."""
+    'masked': {(field, height): {'fill', 'out_of_range', 'n'}}. Only values within 2 of -999 count as fill: a fill the station sampler mixed
+    with more weight (about -360 for half -999 and half 280 K) is counted as out of range when it leaves the field's range, and is not masked
+    at all for a field with no range."""
     lines = Path(path).read_text().splitlines()
     head = [line for line in lines if line.startswith('#')]
     if not any(line.startswith('# format: erf-station-v1') for line in head):
