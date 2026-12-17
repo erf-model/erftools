@@ -234,7 +234,8 @@ def write_member_inputs(base, members, outdir):
     line, or added at the end if the base lacks it). A list or tuple value is written space-separated. Refused before anything is written: a
     member name that is empty, holds '/' or starts with '.', and a base that sets one of the replaced keys more than once (ERF aborts on
     duplicate keys), and a base with a double-quoted value that runs across lines (legal in AMReX, but this writer reads line by line).
-    Refuses to overwrite a member file. Returns {member: path}.
+    Refuses to overwrite a member file, also before anything is written (FileExistsError naming every member whose file, or a file where its
+    folder goes, is already there), so a refusal leaves no partial set. Returns {member: path}.
 
     A replaced definition runs over the lines ERF reads as part of it: after a line ending in a backslash or in a comment, the next line
     that holds values and no `key =`; comment-only lines in between neither end it nor count, and go with it only if more values follow.
@@ -256,6 +257,10 @@ def write_member_inputs(base, members, outdir):
     twice = sorted(k for k in wanted if live.count(k) > 1)
     if twice:
         raise ConvergenceError('duplicate_key', f"{Path(base).name} sets {', '.join(twice)} more than once")
+    taken = sorted(name for name in members if (Path(outdir) / name / 'inputs').exists()
+                   or ((Path(outdir) / name).exists() and not (Path(outdir) / name).is_dir()))
+    if taken:                                              # all or nothing: no member is written when any one's file or folder is taken
+        raise FileExistsError(f"{', '.join(taken)}: a member's inputs file, or a file where its folder goes, is already in {outdir}")
     out = {}
     for name, overrides in members.items():
         text, held, skipping, done = [], [], False, set()
