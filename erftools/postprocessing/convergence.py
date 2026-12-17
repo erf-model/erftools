@@ -3,7 +3,8 @@
 One diagram per (variable, observational data source). For each batch the runs so far give a Taylor point for the ensemble mean and one for
 each level of each axis (an axis is whatever the runs vary: a scheme, a forcing, a terrain source). Between batches each shared point moves
 by some distance on the normalised Taylor plane. A diagram has settled when, in each of the last two batches, no point moved by the tolerance
-or more, no new point appeared and the axis leading the spread (largest main-effect share, eta squared) stayed the same. The readout stops
+or more, no new point appeared, no time dropped out of the common times (a new run with a missing sample moves every point) and the axis
+leading the spread (largest main-effect share, eta squared) stayed the same. The readout stops
 when every diagram has settled, at the cap, or when the batches run out, and names the slowest diagram.
 
 The series come from the caller: for an ERF station file, read_station and model_column in .plotting give the values of a variable at the
@@ -98,14 +99,15 @@ def movement(before, after):
 
 
 def settled(entries, k, tolerance):
-    """Whether one diagram has settled at batch index k (0-based): batches k and k-1 each moved less than the tolerance, with no new point and no
-    change of leading axis. A movement that is not a finite number never counts as settled. `entries` are that diagram's entries, batch by
-    batch."""
+    """Whether one diagram has settled at batch index k (0-based): batches k and k-1 each moved less than the tolerance, with no new point, no
+    dropped common time and no change of leading axis. A movement that is not a finite number never counts as settled. `entries` are that
+    diagram's entries, batch by batch."""
     if k < 2:
         return False
     for x in (entries[k], entries[k - 1]):
         moved = x['moved_max']
-        if moved is None or not _finite(moved) or moved >= tolerance or x['new_points'] or x['leading_axis_changed']:
+        if (moved is None or not _finite(moved) or moved >= tolerance or x['new_points'] or x.get('times_dropped')
+                or x['leading_axis_changed']):
             return False
     return True
 
@@ -316,12 +318,13 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap):
             leading = max(shares, key=shares.get) if shares else None
             before = out[-1]['diagrams'][name] if out else None
             if before is None:
-                moved, most, new, changed = None, None, [], False
+                moved, most, new, changed, dropped = None, None, [], False, 0
             else:
                 moved, most, new = movement(before['points'], points)
                 changed = leading != before['leading_axis']
-            entry['diagrams'][name] = dict(n_times=n_times, points=points, moved_max=moved, moved_most=most, new_points=new, shares=shares,
-                                           leading_axis=leading, leading_axis_changed=changed)
+                dropped = before['n_times'] - n_times        # a new run lacking a sample shrinks every series' common times: every point moves
+            entry['diagrams'][name] = dict(n_times=n_times, times_dropped=dropped, points=points, moved_max=moved, moved_most=most,
+                                           new_points=new, shares=shares, leading_axis=leading, leading_axis_changed=changed)
         history.append(entry['diagrams'])
         for name, x in entry['diagrams'].items():
             x['converged'] = settled([h[name] for h in history], b - 1, tolerance)
