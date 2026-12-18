@@ -4,6 +4,8 @@ import os
 import numpy as np
 import pandas as pd
 import xarray as xr
+
+from erftools.xarray_io import NETCDF4
 import f90nml
 import calendar
 from scipy.interpolate import RegularGridInterpolator
@@ -464,7 +466,7 @@ class WRFInputDeck(object):
             self.stand_lon = geo.stand_lon
             self.map_proj = geo.map_proj
         elif self.wrfinput is not None:
-            inp = xr.open_dataset(self.wrfinput)
+            inp = xr.open_dataset(self.wrfinput, engine=NETCDF4)
             self.cen_lat = inp.attrs['CEN_LAT']
             self.cen_lon = inp.attrs['CEN_LON']
             self.truelat1 = inp.attrs['TRUELAT1'] # standard parallels
@@ -522,7 +524,7 @@ class WRFInputDeck(object):
                                    write_albedo=None):
         if init_input is None:
             init_input = self.wrfinput
-        wrfinp = xr.open_dataset(init_input)
+        wrfinp = xr.open_dataset(init_input, engine=NETCDF4)
 
         idx = init_input.index('_d')
         idom = int(init_input[idx+2:idx+4]) - 1

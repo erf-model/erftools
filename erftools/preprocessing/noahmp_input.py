@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from erftools.xarray_io import NETCDF4
+
 from . import hrrr_land as HL
 from . import terrain_remap as TR
 from ..preparation import note_choice, prep_step
@@ -134,7 +136,7 @@ def check_noahmp_inputs(wrfinput, nsoil=4):
     Dataset). Returns {'missing': [...], 'invalid': [...], 'notes': [...], 'ok': bool};
     'missing' and 'invalid' would abort or mislead Noah-MP, 'notes' are what Noah-MP does
     by itself (defaults, caps)."""
-    ds = xr.open_dataset(wrfinput) if isinstance(wrfinput, str) else wrfinput
+    ds = xr.open_dataset(wrfinput, engine=NETCDF4) if isinstance(wrfinput, str) else wrfinput
     missing, invalid, notes = [], [], []
     for a in NOAHMP_REQUIRED_ATTRS:
         if a not in ds.attrs and not (a == 'GRID_ID' and 'grid_id' in ds.attrs):
