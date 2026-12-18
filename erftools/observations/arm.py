@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from erftools.xarray_io import NETCDF4
+
 # The variables plotted by default, from the surface-meteorology datastreams (*met*.b1)
 DEFAULT_VARIABLES = ("tbrg_precip_total_corr", "wspd_arith_mean", "temp_mean", "rh_mean")
 # Precipitation per sample, plotted as the total since the first time
@@ -35,7 +37,7 @@ def find_files(data_dir):
 def read_arm(files):
     """The ARM files joined along time; the variables without a time dimension (the station's
     lat, lon and alt) come from the first file."""
-    parts = [xr.open_dataset(f) for f in files]
+    parts = [xr.open_dataset(f, engine=NETCDF4) for f in files]
     if len(parts) == 1:
         return parts[0]
     ds = xr.concat(parts, dim="time", data_vars="minimal", coords="minimal",

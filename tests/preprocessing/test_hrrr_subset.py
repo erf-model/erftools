@@ -183,6 +183,33 @@ class TestSubset(Case):
         neither = inv[inv.variable != 'CLMR']
         self.assertEqual(hrrr.missing_records(neither), ['CLMR:hybrid'])
 
+    def test_the_hrrr_reads_load_no_other_xarray_plugin(self):
+        # erftools#121: both GRIB reads pass cfgrib's backend class, so xarray never sweeps every installed plugin
+        def sweep(*args, **kwargs):
+            raise AssertionError('xarray loaded every backend plugin to choose an engine')
+        with unittest.mock.patch('xarray.backends.plugins.list_engines', sweep):
+            for subset in (False, True):
+                self.assertIn('QCLOUD', hrrr.NativeHRRR(WHEN, save_dir=self.save, subset=subset).ds)
+
+    def test_the_land_reader_loads_no_other_plugin_and_keeps_cfgrib_grouping(self):
+        import cfgrib
+        from erftools import xarray_io
+        from erftools.preprocessing import hrrr_land
+        keys = {'stepType': 'instant', 'typeOfLevel': 'surface'}
+        plain = cfgrib.open_datasets(str(self.grib), backend_kwargs={'filter_by_keys': keys, 'indexpath': ''})
+
+        def sweep(*args, **kwargs):
+            raise AssertionError('xarray loaded every backend plugin to choose an engine')
+        with unittest.mock.patch('xarray.backends.plugins.list_engines', sweep):
+            ours = xarray_io.open_grib_datasets(str(self.grib), filter_by_keys=keys, indexpath='')
+            land = hrrr_land.read_hrrr_land(str(self.grib))
+        self.assertEqual(len(ours), len(plain))
+        for a, b in zip(ours, plain):
+            xr.testing.assert_identical(a, b)
+        self.assertIn('HGT', land)
+        from cfgrib import xarray_store
+        self.assertEqual(xarray_store.open_dataset.__name__, 'open_dataset')   # cfgrib's own function is back
+
     def test_a_missing_required_surface_field_is_refused_too(self):
         self.drop_from_index('LAND', 'surface')
         with self.assertRaises(KeyError) as caught:

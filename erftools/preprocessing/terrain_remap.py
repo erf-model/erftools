@@ -37,6 +37,8 @@ import numpy as np
 import pandas as pd
 import xarray as xr
 
+from erftools.xarray_io import NETCDF4
+
 from ..constants import R_d, R_v, Cp_d, CONST_GRAV, p_0
 from .hrrr import NativeHRRR
 from ..preparation import note_choice, prep_step
@@ -427,7 +429,7 @@ WATER_ALBEDO = 0.08      # real.exe ALBBCK / SNOALB over water
 
 def read_geogrid(path):
     """A geo_em-style NetCDF as an xarray Dataset, Time dimension dropped if present."""
-    geo = xr.open_dataset(path).load()
+    geo = xr.open_dataset(path, engine=NETCDF4).load()
     if 'Time' in geo.dims:
         geo = geo.isel(Time=0)
     return geo
