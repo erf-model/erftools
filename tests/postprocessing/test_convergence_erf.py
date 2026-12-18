@@ -136,6 +136,38 @@ class Members(unittest.TestCase):
         self.assertEqual(text.count('erf.moisture_model'), 1)
         self.assertEqual(set(axes), {'microphysics', 'boundary_layer'})
 
+    def test_each_member_gets_the_provenance_file_its_inputs_name(self):
+        # ERF reads erf.job_info_extra from the run directory, the member's folder, so the file must be there
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / 'inputs'
+            base.write_text(BASE + 'erf.job_info_extra = erftools_provenance.txt\n')
+            members = cv.factorial_members({'erf.moisture_model': ['morrison', 'wsm6'], 'erf.pbl_type': ['MYNN25', 'YSU']})
+            paths = cv.write_member_inputs(base, members, Path(d) / 'members')
+            for name, p in paths.items():
+                with self.subTest(member=name):
+                    prov = p.parent / 'erftools_provenance.txt'
+                    self.assertTrue(prov.is_file())
+                    text = prov.read_text().splitlines()
+                    self.assertTrue(text[0].startswith(('erftools commit:', 'erftools: not recorded')))
+                    self.assertIn(f'erftools member: {name}', text)
+                    for k, v in members[name].items():
+                        self.assertIn(f'erftools member override {k}: {v}', text)
+
+    def test_a_member_without_the_provenance_line_gets_no_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / 'inputs'
+            base.write_text(BASE)
+            paths = cv.write_member_inputs(base, cv.factorial_members({'erf.pbl_type': ['MYNN25', 'YSU']}), Path(d) / 'm')
+            self.assertFalse(any((p.parent / 'erftools_provenance.txt').exists() for p in paths.values()))
+
+    def test_another_extra_file_is_not_copied_and_a_warning_says_so(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / 'inputs'
+            base.write_text(BASE + 'erf.job_info_extra = my_workflow.txt\n')
+            with self.assertWarnsRegex(UserWarning, 'my_workflow.txt.*does not copy it'):
+                paths = cv.write_member_inputs(base, cv.factorial_members({'erf.pbl_type': ['MYNN25', 'YSU']}), Path(d) / 'm')
+            self.assertFalse(any((p.parent / 'erftools_provenance.txt').exists() for p in paths.values()))
+
     def test_a_key_the_base_lacks_is_added(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d) / 'inputs'

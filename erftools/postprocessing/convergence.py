@@ -13,9 +13,11 @@ station times. The tolerance and cap have no default.
 For ERF ensembles, ensemble_axes reads the axes and each run's levels from its inputs keys (read_inputs), naming the microphysics, boundary-layer
 and land axes; factorial_members and write_member_inputs lay out the members of a microphysics and boundary-layer ensemble as inputs files.
 The two halves share a module because they describe one ensemble: the members written here are read back by ensemble_axes for the levels
-batch_readout needs. The generic half imports nothing ERF-specific; the ERF half imports erftools.inputs and erftools.erfparms only when called.
+batch_readout needs. The generic half imports nothing ERF-specific; the ERF half imports erftools.inputs, erftools.erfparms and erftools.provenance only when called.
 """
 import math
+import os
+import warnings
 from pathlib import Path
 
 from .plotting import taylor_stats
@@ -246,6 +248,11 @@ def write_member_inputs(base, members, outdir):
     that holds values and no `key =`; comment-only lines in between neither end it nor count, and go with it only if more values follow.
     A blank line or the next `key =` ends it.
 
+    A member whose inputs name erftools' provenance file (erf.job_info_extra = erftools_provenance.txt, as ERFInputs.write
+    adds) gets its own copy in its folder, where ERF looks for it: the erftools commit and preparation record, then the member's
+    name and overrides. Any other erf.job_info_extra file is read from the member's folder too; it is not copied, and a warning
+    says so.
+
     One line per key is assumed: a base line holding two definitions (`a = 1 b = 2`, legal in AMReX) is not split, so overriding its second key
     appends that key a second time. Continuation lines are dropped with a replaced key, judged a little more leniently than ERF reads them: a
     backslash followed by a comment counts as a continuation here, where ERF refuses the base file. The files written never hold that pattern.
@@ -267,6 +274,9 @@ def write_member_inputs(base, members, outdir):
                    or ((Path(outdir) / name).exists() and not (Path(outdir) / name).is_dir()))
     if taken:                                              # all or nothing: no member is written when any one's file or folder is taken
         raise FileExistsError(f"{', '.join(taken)}: a member's inputs file, or a file where its folder goes, is already in {outdir}")
+    extra_key = 'erf.job_info_extra'
+    base_extra = next((_code(line)[0].split('=', 1)[1].split()[0].strip('"') for line, key in zip(lines, live)
+                       if key == extra_key and _code(line)[0].split('=', 1)[1].split()), None)
     out = {}
     for name, overrides in members.items():
         text, held, skipping, done = [], [], False, set()
@@ -293,8 +303,23 @@ def write_member_inputs(base, members, outdir):
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, 'x') as f:
             f.write('\n'.join(text) + '\n')
+        _member_extra(p.parent, name, overrides, _text(overrides[extra_key]) if extra_key in overrides else base_extra)
         out[name] = p
     return out
+
+
+def _member_extra(folder, name, overrides, extra):
+    """The erf.job_info_extra file of one member, which ERF reads from the member's folder: erftools' provenance file is
+    written there, with the member's name and overrides after the record; another file is not copied, and a warning says so."""
+    from erftools import provenance
+    if extra is None:
+        return
+    if os.path.normpath(extra) == provenance.PROVENANCE_FILE:
+        provenance.write_provenance_file(folder, extra_lines=[f'erftools member: {name}'] + [
+            f'erftools member override {k}: {_text(v)}' for k, v in overrides.items()])
+    elif not os.path.isabs(extra):
+        warnings.warn(f'{name}: erf.job_info_extra = {extra} is read from the member folder {folder}, and write_member_inputs '
+                      'does not copy it there')
 
 
 AGGREGATES = {'sum': sum, 'total': lambda xs: xs[-1] - xs[0], 'mean': _mean}     # each over a run's values at the common times, in time order

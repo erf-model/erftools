@@ -69,6 +69,8 @@ def era5_main(argv=None):
     if (args.forecast_hours is None) != (args.interval_hours is None):
         p.error("--forecast-hours and --interval-hours go together")
     _check_case_file("era5_to_erf", args.case_file)
+    from erftools import preparation
+    preparation.reset()        # a new case: a new preparation record
     from erftools.preprocessing.workflows import run_era5
     from erftools.utils.mpi import comm_world
     comm = comm_world()
@@ -92,6 +94,8 @@ def gfs_main(argv=None):
         except ValueError as e:
             p.error(str(e))
     _check_case_file("gfs_to_erf", args.case_file)
+    from erftools import preparation
+    preparation.reset()        # a new case: a new preparation record
     from erftools.preprocessing.workflows import run_gfs
     start = time.time()
     run_gfs(args.case_file, forecast, args.product, write_map=not args.no_map,

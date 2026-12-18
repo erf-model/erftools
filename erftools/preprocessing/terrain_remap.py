@@ -39,6 +39,7 @@ import xarray as xr
 
 from ..constants import R_d, R_v, Cp_d, CONST_GRAV, p_0
 from .hrrr import NativeHRRR
+from ..preparation import note_choice, prep_step
 
 STD_LAPSE = 0.0065  # K/m, standard atmosphere / WRF real.exe
 HYDROMETEORS = ('QCLOUD', 'QRAIN', 'QICE', 'QSNOW', 'QGRAUP')
@@ -200,8 +201,10 @@ def hydrostatic_ph(ds):
             "dry_column_mass_relative_change": [float(dmu.min()), float(dmu.max())]}
 
 
+@prep_step("terrain_smoothing", choices={"terrain smoothing": "passes"})
 def smooth_121(field, passes=1):
     """Optional 2-D 1-2-1 smoother (edges held), for terrain; not applied by default."""
+    note_choice("terrain smoothing", f"1-2-1, {passes} passes")
     f = np.array(field, dtype=np.float64)
     for _ in range(passes):
         g = f.copy()
@@ -266,12 +269,18 @@ class RemappedHRRR(NativeHRRR):
                 self.interpxy('V', self.xg_v[idxs], self.yg_v[idxs], dtype=dtype))
 
 
+@prep_step("hrrr_terrain_remap", choices={"terrain mapping": "lapse_rate", "vertical levels": "eta",
+                                          "model top": "p_top", "interpolation": None, "perturbation": None})
 def remap_snapshot(snap, hgt_new, eta, p_top=10000.0, lapse_rate=STD_LAPSE, check='warn'):
     """Rebuild a NativeHRRR snapshot (on its hybrid levels, set_output_grid already called)
     over the terrain hgt_new (output mass points, (south_north, west_east) array, meters).
 
     eta: full (staggered) eta levels of the output column (same as the snapshot's);
     p_top: model top pressure [Pa]. Returns (RemappedHRRR, stats dict, diag Dataset)."""
+    note_choice("terrain mapping", f"HRRR's state rebuilt over the new terrain, hypsometric, lapse rate {lapse_rate} K/m")
+    note_choice("vertical levels", f"{len(eta)} eta levels")
+    note_choice("interpolation", "bilinear horizontally, linear in ln p vertically", by="default")
+    note_choice("perturbation", "none", by="default")
     ds = snap.ds
     if 'bottom_top' not in ds.dims or snap.xg is None:
         raise ValueError('snapshot must be on its hybrid levels with set_output_grid called')

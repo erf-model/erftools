@@ -9,6 +9,7 @@ from pyproj import Transformer
 from herbie import Herbie
 
 from ..constants import R_d, R_v, Cp_d, Cp_v, CONST_GRAV, p_0
+from ..preparation import note_source, prep_step
 from ..EOS import getPgivenRTh, getThgivenRandT, getThgivenPandT
 from ..utils import get_hi_faces, get_lo_faces, get_w_from_omega
 from ..wrf.real import RealInit
@@ -107,6 +108,7 @@ class NativeHRRR(object):
     consistent with WRF
     """
 
+    @prep_step("hrrr_read", choices={"hrrr subset": "subset"})
     def __init__(self,datetime,varlist=gribvars,verbose=False,save_dir=None,subset=False):
         """Download data from native levels, see
         https://www.nco.ncep.noaa.gov/pmb/products/hrrr/
@@ -128,6 +130,7 @@ class NativeHRRR(object):
             if missing:
                 raise KeyError(f'the HRRR index has no {", ".join(missing)}; nothing was downloaded')
         self.H.download(self.search, verbose=True)
+        note_source(self.H.get_localFilePath())
         self._combine_data(varlist)
         self._setup_hrrr_grid()
 

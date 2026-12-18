@@ -12,6 +12,7 @@ again.
 import os
 from types import SimpleNamespace
 
+from erftools.preparation import note_choice, note_source, prep_step
 from erftools.preprocessing.case_file import read_case_file
 from erftools.utils.map import write_us_map
 from erftools.utils.mpi import comm_world
@@ -86,6 +87,9 @@ def _require(filenames):
         raise FileNotFoundError("expected downloaded files are missing: " + ", ".join(missing))
 
 
+@prep_step("era5_to_erf", choices={
+    "era5 source": "source", "time series": ("forecast_hours", "interval_hours"), "projection": None,
+    "domain margins": None, "vertical levels": None, "interpolation": None, "perturbation": None})
 def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True, comm=None,
              source="auto"):
     """ERA5 to ERF for the case in case_file: the surface files (Output/ERA5Data_Surface) and
@@ -101,6 +105,10 @@ def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True
     if (forecast_hours is None) != (interval_hours is None):
         raise ValueError("give forecast_hours and interval_hours together, or neither")
     source = era5_source(source)
+    note_choice("era5 source", source)
+    _note_fixed_choices("ERA5's 37 pressure levels, less any dropped, plus a surface level",
+                        "bilinear in latitude and longitude onto the ERF columns, on the source pressure levels; "
+                        "surface BC from sea points, nearest point inland")
     if source == "cds" and not have_cds_credentials():
         raise RuntimeError("source='cds' needs a CDS key in ~/.cdsapirc; source='ncar' needs "
                            "no account")
@@ -147,8 +155,22 @@ def run_era5(case_file, forecast_hours=None, interval_hours=None, write_map=True
         print(f"[rank {rank}] Processing {filename}")
         era5.read_3d(filename, lambert_conformal)
     comm.Barrier()
+    for filename in surface_files + files_3d:
+        note_source(filename)
 
 
+def _note_fixed_choices(levels, interpolation):
+    """The choices ERA5 and GFS make the same way, which no argument changes."""
+    note_choice("projection", "Lambert conformal from the case's area", by="default")
+    note_choice("domain margins", "100 km inside the data, 50 km more for ERF, top 25000 m", by="default")
+    note_choice("vertical levels", levels, by="default")
+    note_choice("interpolation", interpolation, by="default")
+    note_choice("perturbation", "none", by="default")
+
+
+@prep_step("gfs_to_erf", choices={
+    "gfs product": "product", "time series": ("forecast", "forecast_hours"), "projection": None,
+    "domain margins": None, "vertical levels": None, "interpolation": None, "perturbation": None})
 def run_gfs(case_file, forecast=False, product="forecast", write_map=True, forecast_hours=None):
     """GFS to ERF for the case in case_file: the initial-state file, or with forecast=True the
     series of initial-state and lateral-forcing files, in Output/GFSData_3D (ERF_IC_*.bin),
@@ -162,6 +184,8 @@ def run_gfs(case_file, forecast=False, product="forecast", write_map=True, forec
     if forecast and product != "forecast":
         raise ValueError("a forecast series comes only from the 'forecast' product")
     gfs = _gfs()
+    _note_fixed_choices("the pressure levels GFS's fields share, less any dropped, plus a surface level",
+                        "bilinear in latitude and longitude onto the ERF columns, on the source pressure levels")
     lambert_conformal = create_lcc_mapping(case["area"])
 
     os.makedirs("Output", exist_ok=True)
@@ -180,3 +204,4 @@ def run_gfs(case_file, forecast=False, product="forecast", write_map=True, forec
     for filename in filenames:
         print(f"Processing {filename}")
         gfs.read(filename, area, lambert_conformal)
+        note_source(filename)
