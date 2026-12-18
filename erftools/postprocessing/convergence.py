@@ -74,11 +74,18 @@ def ensemble_points(series, obs, levels, runs):
     return points, len(times)
 
 
+NO_SPREAD = 1e-20         # a spread whose square is at most this fraction of the values' own is agreement: runs that differ by about one
+                          # part in 1e10 or less (rounding, nondeterministic sums) explain nothing, and shares of it would be noise over noise
+
+
 def spread_shares(values, levels):
-    """{axis: main-effect share of the between-run variance of `values` ({run: value})}, eta squared."""
+    """{axis: main-effect share of the between-run variance of `values` ({run: value})}, eta squared. Every share is 0 when the runs agree to
+    within NO_SPREAD: the shares of a spread that is only rounding would be noise divided by noise, and could take any value."""
     runs = list(values)
     m = _mean([values[r] for r in runs])
     total = sum((values[r] - m) ** 2 for r in runs)
+    if total <= NO_SPREAD * sum(values[r] ** 2 for r in runs):
+        total = 0.0
     axes = sorted({a for r in runs for a in levels[r]})
     out = {}
     for axis in axes:
@@ -90,14 +97,18 @@ def spread_shares(values, levels):
     return out
 
 
+NO_SHARE = 1e-12          # a share at or below this is rounding noise: ordinary float data never gives an exact 0
+
+
 def leading_axis(shares, previous, margin):
-    """The axis leading the spread: None if no axis explains any of it (every share 0, as when the runs agree); else the largest share, except
-    that the previous leader keeps the lead unless another axis's share passes its own by more than `margin`, so a near-tie does not swap the
-    lead between batches by noise. An exact tie keeps the previous leader, and with no previous leader goes to the first axis alphabetically."""
-    if not shares or max(shares.values()) <= 0:
+    """The axis leading the spread: None if no axis explains any of it (every share at most NO_SHARE, as when the runs agree); else the largest
+    share, except that the previous leader keeps the lead unless another axis's share passes its own by more than `margin`, so a near-tie does
+    not swap the lead between batches by noise. A previous leader whose share is at most NO_SHARE does not keep it. An exact tie keeps the
+    previous leader, and with no previous leader goes to the first axis alphabetically."""
+    if not shares or max(shares.values()) <= NO_SHARE:
         return None
     top = max(sorted(shares), key=shares.get)
-    if previous in shares and shares[previous] > 0 and shares[top] - shares[previous] <= margin:
+    if previous in shares and shares[previous] > NO_SHARE and shares[top] - shares[previous] <= margin:
         return previous
     return top
 
@@ -336,8 +347,11 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap, lead_margin=0.0)
     levels: {run: {axis: level}}.
     tolerance: the largest movement that still counts as settled is just below it (0 never settles). cap: the most batches to read.
     lead_margin: how far another axis's share must pass the leading axis's before the lead moves (leading_axis); 0, the default, moves it on
-    any larger share. Each entry reports the leading axis (None while no axis explains any spread), the runner-up and the gap between their
-    shares, and times_dropped, the common times lost since the last batch.
+    any larger share. Each entry reports the leading axis (None while no axis explains any spread), the runner-up and lead_gap, the leader's
+    share minus the runner-up's (negative when the margin holds the lead against a larger share), and times_dropped, the common times lost
+    since the last batch. The lead is compared with the last batch that had one: a different leader after a gap is a change; losing the lead
+    is a change once, in the first batch with no leader, so a diagram whose runs come to agree can still settle; the first leader of all is
+    not a change.
 
     Returns {'tolerance', 'cap', 'batches': [{batch, n_runs, added, duplicates, diagrams: {name: entry}, all_converged}],
     'stop': {reason ('converged', 'cap' or 'no more runs'), batch, n_runs, slowest}}.
@@ -351,7 +365,7 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap, lead_margin=0.0)
     for name, d in diagrams.items():
         if d.get('aggregate') not in AGGREGATES:
             raise ConvergenceError('bad_aggregate', f"{name}: aggregate must be 'sum', 'total' or 'mean'")
-    members, out, history = [], [], []
+    members, out, history, last_leader = [], [], [], {}
     stop = None
     for b, added in enumerate(batches, start=1):                        # the loop ends at the cap below
         duplicates = [r for r in added if r in members]
@@ -369,8 +383,10 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap, lead_margin=0.0)
             times, agg = common_times(d['series'], d['obs'], members), AGGREGATES[d['aggregate']]
             shares = spread_shares({r: agg([d['series'][r][t] for t in times]) for r in members}, levels)
             before = out[-1]['diagrams'][name] if out else None
-            previous = before['leading_axis'] if before else None
+            previous = last_leader.get(name)                 # the last leader, carried through batches with no spread
             leading = leading_axis(shares, previous, lead_margin)
+            if leading is not None:
+                last_leader[name] = leading
             others = [s for a, s in shares.items() if a != leading]
             runner_up = max((a for a in sorted(shares) if a != leading), key=shares.get, default=None) if leading else None
             gap = shares[leading] - max(others, default=0.0) if leading else None
@@ -378,7 +394,10 @@ def batch_readout(batches, diagrams, levels, *, tolerance, cap, lead_margin=0.0)
                 moved, most, new, changed, dropped = None, None, [], False, 0
             else:
                 moved, most, new = movement(before['points'], points)
-                changed = previous is not None and leading is not None and leading != previous   # the first leader is not a change
+                if leading is None:                          # losing the lead is a change once: later batches with no spread are not
+                    changed = before['leading_axis'] is not None
+                else:                                        # a different leader from the last one is; the very first leader is not
+                    changed = previous is not None and leading != previous
                 dropped = before['n_times'] - n_times        # a new run lacking a sample shrinks every series' common times: every point moves
             entry['diagrams'][name] = dict(n_times=n_times, times_dropped=dropped, points=points, moved_max=moved, moved_most=most,
                                            new_points=new, shares=shares, leading_axis=leading, runner_up=runner_up, lead_gap=gap,

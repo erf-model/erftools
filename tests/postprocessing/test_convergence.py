@@ -79,6 +79,20 @@ class Shares(unittest.TestCase):
     def test_no_spread_gives_zero_shares(self):
         self.assertEqual(cv.spread_shares({n: 1.0 for n in LEVELS}, LEVELS), {'boundary_layer': 0.0, 'scheme': 0.0})
 
+    def test_runs_that_agree_to_rounding_give_zero_shares(self):
+        # one scheme a few ulps above the others: its share of that "spread" would be 1, though the runs agree
+        ulp = math.ulp(300.0)
+        values = {n: 300.0 + (3 * ulp if lv['scheme'] == 'a' else 0.0) for n, lv in LEVELS.items()}
+        self.assertEqual(cv.spread_shares(values, LEVELS), {'boundary_layer': 0.0, 'scheme': 0.0})
+        self.assertIsNone(cv.leading_axis(cv.spread_shares(values, LEVELS), None, 0.0))
+
+    def test_a_small_real_spread_still_has_shares(self):
+        # one part in 1e8 is above NO_SPREAD's one part in 1e10: the scheme explains it all
+        values = {n: 300.0 * (1 + (1e-8 if lv['scheme'] == 'a' else 0.0)) for n, lv in LEVELS.items()}
+        shares = cv.spread_shares(values, LEVELS)
+        self.assertAlmostEqual(shares['scheme'], 1.0, places=6)
+        self.assertEqual(cv.leading_axis(shares, None, 0.0), 'scheme')
+
 
 class Movement(unittest.TestCase):
     def test_the_largest_shift_of_a_shared_point_and_the_new_points(self):
@@ -300,6 +314,49 @@ class Leading(unittest.TestCase):
         first, second = (b['diagrams']['d'] for b in r['batches'])
         self.assertIsNone(first['leading_axis'])
         self.assertEqual((second['leading_axis'], second['leading_axis_changed']), ('scheme', False))
+
+    def test_a_gap_exactly_at_the_margin_keeps_the_previous_leader(self):
+        self.assertEqual(cv.leading_axis({'a': 0.25, 'b': 0.5}, 'a', 0.25), 'a')          # 0.5 - 0.25 is exactly 0.25 in binary
+
+    def test_an_exact_tie_with_no_previous_leader_goes_to_the_first_axis_alphabetically(self):
+        self.assertEqual(cv.leading_axis({'b': 0.5, 'a': 0.5}, None, 0.0), 'a')
+        self.assertEqual(cv.leading_axis({'a': 0.5, 'b': 0.5}, None, 0.0), 'a')
+
+    def test_a_previous_leader_with_no_share_does_not_keep_the_lead(self):
+        self.assertEqual(cv.leading_axis({'a': 0.0, 'b': 0.05}, 'a', 0.1), 'b')
+        self.assertEqual(cv.leading_axis({'a': 1e-20, 'b': 0.05}, 'a', 0.1), 'b')
+
+    def test_rounding_noise_is_no_spread(self):
+        self.assertIsNone(cv.leading_axis({'p': 1.2e-32, 'q': 8.2e-33}, 'p', 0.0))
+
+    # Offsets that give batch 1 a pure p spread, batch 2 a spread neither axis explains, and batch 3 a pure q spread: integers on top of the
+    # observations, so the shares that should be 0 come out as rounding noise.
+    THROUGH_NONE = {'r0': -1, 'r1': 1, 'r2': -1, 'r3': 1, 'r4': 2, 'r5': -2, 'r6': 1, 'r7': 1}
+
+    def test_a_lead_that_moves_through_a_batch_with_no_leader_is_a_change(self):
+        through = self.readout(self.THROUGH_NONE.get, 0.0)
+        self.assertEqual([x['leading_axis'] for x in through], ['p', None, 'q'])
+        self.assertEqual([x['leading_axis_changed'] for x in through], [False, True, True])
+        self.assertFalse(through[-1]['converged'])
+
+    def test_a_lead_that_comes_back_after_a_batch_with_no_leader_is_not_a_change(self):
+        back = dict(self.THROUGH_NONE, r6=-1, r7=1)           # batch 3 restores the p split instead
+        x = self.readout(back.get, 0.0)
+        self.assertEqual([y['leading_axis'] for y in x], ['p', None, 'p'])
+        self.assertFalse(x[-1]['leading_axis_changed'])
+
+    def test_losing_the_lead_is_a_change_once_and_agreement_can_then_settle(self):
+        # batch 1 a pure p spread, then batches whose spread neither axis explains: offsets 0 for r6..r9 keep both shares rounding noise
+        offsets = dict(self.THROUGH_NONE, r6=0, r7=0, r8=0, r9=0)
+        levels = {f'r{i}': {'p': 'x' if i % 2 else 'y', 'q': 'x' if i % 4 < 2 else 'y'} for i in range(10)}
+        r = cv.batch_readout([['r0', 'r1', 'r2', 'r3'], ['r4', 'r5'], ['r6', 'r7'], ['r8', 'r9']],
+                             {'d': dict(obs=obs(), series={n: {h: v + offsets[n] for h, v in obs().items()} for n in levels},
+                                        aggregate='mean')}, levels, tolerance=10.0, cap=4)
+        x = [b['diagrams']['d'] for b in r['batches']]
+        self.assertEqual([y['leading_axis'] for y in x], ['p', None, None, None])
+        self.assertEqual([y['leading_axis_changed'] for y in x], [False, True, False, False])
+        self.assertEqual([y['converged'] for y in x], [False, False, False, True])
+        self.assertEqual((r['stop']['reason'], r['stop']['batch']), ('converged', 4))
 
     def test_the_margin_is_checked(self):
         for margin in (-0.1, 1.0, True, '0.1'):
