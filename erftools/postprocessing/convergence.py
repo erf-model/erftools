@@ -72,11 +72,18 @@ def ensemble_points(series, obs, levels, runs):
     return points, len(times)
 
 
+NO_SPREAD = 1e-20         # a spread whose square is at most this fraction of the values' own is agreement: runs that differ by about one
+                          # part in 1e10 or less (rounding, nondeterministic sums) explain nothing, and shares of it would be noise over noise
+
+
 def spread_shares(values, levels):
-    """{axis: main-effect share of the between-run variance of `values` ({run: value})}, eta squared."""
+    """{axis: main-effect share of the between-run variance of `values` ({run: value})}, eta squared. Every share is 0 when the runs agree to
+    within NO_SPREAD: the shares of a spread that is only rounding would be noise divided by noise, and could take any value."""
     runs = list(values)
     m = _mean([values[r] for r in runs])
     total = sum((values[r] - m) ** 2 for r in runs)
+    if total <= NO_SPREAD * sum(values[r] ** 2 for r in runs):
+        total = 0.0
     axes = sorted({a for r in runs for a in levels[r]})
     out = {}
     for axis in axes:

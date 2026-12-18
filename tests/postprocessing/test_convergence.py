@@ -79,6 +79,20 @@ class Shares(unittest.TestCase):
     def test_no_spread_gives_zero_shares(self):
         self.assertEqual(cv.spread_shares({n: 1.0 for n in LEVELS}, LEVELS), {'boundary_layer': 0.0, 'scheme': 0.0})
 
+    def test_runs_that_agree_to_rounding_give_zero_shares(self):
+        # one scheme a few ulps above the others: its share of that "spread" would be 1, though the runs agree
+        ulp = math.ulp(300.0)
+        values = {n: 300.0 + (3 * ulp if lv['scheme'] == 'a' else 0.0) for n, lv in LEVELS.items()}
+        self.assertEqual(cv.spread_shares(values, LEVELS), {'boundary_layer': 0.0, 'scheme': 0.0})
+        self.assertIsNone(cv.leading_axis(cv.spread_shares(values, LEVELS), None, 0.0))
+
+    def test_a_small_real_spread_still_has_shares(self):
+        # one part in 1e8 is above NO_SPREAD's one part in 1e10: the scheme explains it all
+        values = {n: 300.0 * (1 + (1e-8 if lv['scheme'] == 'a' else 0.0)) for n, lv in LEVELS.items()}
+        shares = cv.spread_shares(values, LEVELS)
+        self.assertAlmostEqual(shares['scheme'], 1.0, places=6)
+        self.assertEqual(cv.leading_axis(shares, None, 0.0), 'scheme')
+
 
 class Movement(unittest.TestCase):
     def test_the_largest_shift_of_a_shared_point_and_the_new_points(self):
