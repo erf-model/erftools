@@ -63,23 +63,31 @@ snowgribvars = [
     ('snowc', 'SNOWC', 'SNOWC',  0.01), # [%] -> fraction
     ('cnwat', 'CNWAT', 'CANWAT', 1.0),  # [kg/m2]
 ]
+# Other spellings the HRRR index uses for a variable: for some hours it names the hybrid-level cloud water CLWMR, not CLMR
+# (erf-model/erftools#114). The GRIB records are the same, and cfgrib reads either as clwmr.
+GRIB_SPELLINGS = {'CLMR': ('CLMR', 'CLWMR')}
+
+
+def _spellings(variable):
+    return GRIB_SPELLINGS.get(variable, (variable,))
 
 
 def native_search(varlist=gribvars):
     """The Herbie search for exactly the records NativeHRRR reads from a wrfnat file: each
-    variable in varlist on every hybrid level, and the surface fields (surfgribvars, plus snow
-    and canopy water when the file has them)."""
+    variable in varlist on every hybrid level, under any of its spellings (GRIB_SPELLINGS), and the
+    surface fields (surfgribvars, plus snow and canopy water when the file has them)."""
     surface = surfgribvars + [grib for _, grib, _, _ in snowgribvars]
-    return (r':(?:' + '|'.join(varlist) + r'):\d+ hybrid level:'
+    return (r':(?:' + '|'.join(s for v in varlist for s in _spellings(v)) + r'):\d+ hybrid level:'
             + r'|:(?:' + '|'.join(surface) + r'):surface:')
 
 
 def missing_records(inventory, varlist=gribvars):
     """The records NativeHRRR needs that an inventory (Herbie.inventory) lacks, as
-    'VAR:hybrid' or 'VAR:surface'. Snow and canopy water are optional, as for the whole file."""
+    'VAR:hybrid' or 'VAR:surface'. Snow and canopy water are optional, as for the whole file. A variable the index may
+    spell another way (GRIB_SPELLINGS) is present under any of its spellings."""
     have = set(zip(inventory['variable'],
                    ['hybrid' if lev.endswith('hybrid level') else lev for lev in inventory['level']]))
-    return ([f'{v}:hybrid' for v in varlist if (v, 'hybrid') not in have]
+    return ([f'{v}:hybrid' for v in varlist if not any((s, 'hybrid') in have for s in _spellings(v))]
             + [f'{v}:surface' for v in surfgribvars if (v, 'surface') not in have])
 
 
