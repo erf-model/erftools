@@ -2,6 +2,8 @@ from importlib import resources
 
 import numpy as np
 import xarray as xr
+
+from erftools.xarray_io import cfgrib_engine
 from scipy.interpolate import RegularGridInterpolator
 
 import cartopy.crs as ccrs
@@ -152,7 +154,7 @@ class NativeHRRR(object):
         #print('')
         #ds = xr.merge(dslist)
         gribpath = self.H.get_localFilePath(self.search)
-        ds = xr.open_dataset(gribpath,engine='cfgrib',
+        ds = xr.open_dataset(gribpath,engine=cfgrib_engine(),
                              filter_by_keys={'typeOfLevel':'hybrid'})
         ds = ds.rename_vars({
             'u': 'U',
@@ -168,7 +170,7 @@ class NativeHRRR(object):
         #    dslist.append(self.H.xarray(f':{varn}:surface:anl'))
         #print('')
         #surf = xr.merge(dslist)
-        surf = xr.open_dataset(gribpath,engine='cfgrib',
+        surf = xr.open_dataset(gribpath,engine=cfgrib_engine(),
                                filter_by_keys={'stepType':'instant',
                                                'typeOfLevel':'surface'})
         ds['LANDMASK'] = surf['lsm']

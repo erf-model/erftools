@@ -3,6 +3,8 @@ from importlib import resources
 
 import numpy as np
 import xarray as xr
+
+from erftools.xarray_io import NETCDF4
 import click
 
 from erftools.utils import get_zcc, est_p
@@ -88,7 +90,7 @@ def interp_ozone(inp, latitude, dataset='CAM', verbose=False):
     """
     dataname = f'ozone_{dataset}.nc'
     with resources.files('erftools.data').joinpath(dataname) as fpath:
-        ds = xr.load_dataset(fpath)
+        ds = xr.load_dataset(fpath, engine=NETCDF4)
 
     date = inp.start_datetime
     if date is None:

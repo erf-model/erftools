@@ -61,9 +61,9 @@ SNOW_DENSITY_RANGE = (50.0, 600.0)
 
 
 def _open_cfgrib(path, keys, indexpath):
-    import cfgrib
+    from erftools.xarray_io import open_grib_datasets   # cfgrib.open_datasets, with no xarray plugin sweep (#121)
     try:
-        return cfgrib.open_datasets(path, backend_kwargs={'filter_by_keys': keys, 'indexpath': indexpath})
+        return open_grib_datasets(path, filter_by_keys=keys, indexpath=indexpath)
     except KeyError:  # no message matches the filter (cfgrib finds no 'paramId')
         return []
 
