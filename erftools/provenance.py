@@ -118,17 +118,17 @@ def provenance_lines(rec):
     return lines
 
 
-def write_provenance_file(directory, rec=None):
+def write_provenance_file(directory, rec=None, extra_lines=()):
     """Write PROVENANCE_FILE in ``directory``, whole and then renamed (ranks writing at once leave one complete file,
     and an older one is replaced): erftools' commit lines, then the preparation record's steps
-    (erftools.preparation). Returns its path."""
+    (erftools.preparation), then ``extra_lines`` (``key: value`` lines, such as an ensemble member's). Returns its path."""
     from erftools import preparation
     rec = rec if rec is not None else erftools_provenance()
     directory = os.fspath(directory) or "."
     os.makedirs(directory, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".erftools_provenance.")
     with os.fdopen(fd, "w") as f:
-        f.write("\n".join(provenance_lines(rec) + preparation.record_lines()) + "\n")
+        f.write("\n".join(provenance_lines(rec) + preparation.record_lines() + list(extra_lines)) + "\n")
     path = os.path.join(directory, PROVENANCE_FILE)
     os.replace(tmp, path)
     return path

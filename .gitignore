@@ -137,3 +137,7 @@ dmypy.json
 *.vtk
 *.bin
 *.png
+
+# erftools provenance and preparation record, written where inputs are prepared
+erftools_provenance.txt
+erftools_preparation.json
