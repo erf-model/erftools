@@ -164,6 +164,25 @@ class TestSubset(Case):
         self.assertIn('CLMR', str(caught.exception))
         self.assertEqual(self.downloads(), [])
 
+    def test_an_index_that_spells_cloud_water_clwmr_is_read_as_with_clmr(self):
+        # some HRRR hours name the hybrid cloud water CLWMR in the index (erftools#114); the GRIB records are the same
+        whole = hrrr.NativeHRRR(WHEN, save_dir=self.save)
+        (self.grib.parent / (NAME + '.idx')).write_text(self.idx.replace(':CLMR:', ':CLWMR:'))
+        part = hrrr.NativeHRRR(WHEN, save_dir=self.save, subset=True)
+        search = self.downloads()[-1]                             # the subset's download (the first is the whole file's)
+        chosen = Herbie(WHEN, model='hrrr', product='nat', fxx=0, save_dir=self.save, priority=['local']).inventory(search)
+        want = sorted(('CLWMR' if v == 'CLMR' else v, lev) for v, lev in fx.NEEDED)
+        self.assertEqual(sorted(zip(chosen.variable, chosen.level)), want)
+        xr.testing.assert_identical(part.ds['QCLOUD'], whole.ds['QCLOUD'])
+
+    def test_missing_records_counts_either_spelling_of_cloud_water(self):
+        inv = Herbie(WHEN, model='hrrr', product='nat', fxx=0, save_dir=self.save, priority=['local']).inventory()
+        self.assertEqual(hrrr.missing_records(inv), [])
+        clwmr = inv.assign(variable=inv.variable.replace('CLMR', 'CLWMR'))
+        self.assertEqual(hrrr.missing_records(clwmr), [])
+        neither = inv[inv.variable != 'CLMR']
+        self.assertEqual(hrrr.missing_records(neither), ['CLMR:hybrid'])
+
     def test_the_hrrr_reads_load_no_other_xarray_plugin(self):
         # erftools#121: both GRIB reads pass cfgrib's backend class, so xarray never sweeps every installed plugin
         def sweep(*args, **kwargs):
