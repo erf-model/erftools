@@ -45,7 +45,9 @@ ARM site or a hand-picked case:
   director (`osdf-director.osg-htc.org`). Everything is account-free.
 - An ERF executable built from an ERF checkout: set `ERF_HOME` to the ERF checkout (as in ERF's
   own `Build/cmake.sh`) or `ERF_EXE` to the executable directly
-  (`export ERF_EXE=$ERF_HOME/Exec/ERF3d.gnu.TEST.MPI.NC.ex`). The run needs station output
+  (`export ERF_EXE=$ERF_HOME/Exec/ERF3d.gnu.TEST.MPI.NC.ex`). For an executable outside the
+  checkout's `Exec/` (a CMake build directory, say), set both: the notebook finds ERF's
+  `check_erf_inputs.py` through `ERF_HOME`. The run needs station output
   (`erf.station_names`), so build from a recent `erf-model/ERF` development, e.g.
   `cd Exec && make -j` in your ERF checkout.
 - About 20 minutes and ~1.5 GB of downloads (USGS NWIS JSON; three whole-globe GFS grib2 files,
