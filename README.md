@@ -77,6 +77,9 @@ python -m erftools.geog --preset slope_limited --landuse modis --grid namelist.w
 ```
 Tests: `pytest tests/geog` (data-dependent tests skip unless `WPS_GEOG_PATH` exists).
 
+HRRR to ERF without WPS on this terrain (route 5: geo_em with 3DEP, `terrain_remap`, then `wrfinput`/`wrfbdy`) is in
+`notebooks/generate_inputs_from_hrrr_without_wps.ipynb`. It is experimental and not yet verified (ERF #5511).
+
 ### Land and snow initial state for Noah-MP (HRRR + geo_em)
 ERF's Noah-MP driver reads its initial land state itself, from the file that
 `ERF_SETUP_FILE_01` names in `namelist.erf`; ERF passes it nothing. An atmosphere-only
@@ -208,6 +211,38 @@ log.calc_stress()
 log.est_abl_height('max_theta_grad')
 
 print(log.ds) # data are stored in an xarray dataset
+```
+
+### Ensemble Convergence on Taylor Diagrams
+`erftools.postprocessing.convergence` judges whether an ensemble has converged
+as batches of runs are added. For each diagram (one variable against one
+observational data source) and each batch, it places the ensemble mean and the
+mean of each axis level (e.g., `microphysics=wsm6`) on a normalized Taylor
+diagram. It measures how far those points move between batches, and which axis
+leads the spread. A diagram has settled when, in two batches running, no point
+moved by the tolerance or more, no new point appeared, and the leading axis
+stayed the same. The readout stops when every diagram has settled, at the cap,
+or when the runs run out, and names the slowest diagram. The tolerance and cap
+have no defaults.
+
+```python
+from erftools.postprocessing import convergence as cv
+
+# members of a microphysics x boundary-layer ensemble, written as inputs files
+members = cv.factorial_members({'erf.moisture_model': ['Morrison', 'WSM6'],
+                                'erf.pbl_type': ['MYNN25', 'YSU']})
+paths = cv.write_member_inputs('inputs', members, 'ensemble')
+
+# after the runs: the axes and each run's levels, from its inputs
+axes, identifiers, levels = cv.ensemble_axes({n: cv.read_inputs(p) for n, p in paths.items()})
+
+# obs: {time: value}; series: {run: {time: value}}, e.g. from plotting.read_station and model_column
+# model_column's precipitation is accumulated, so a run's spread value is its total (last minus first);
+# use aggregate='sum' for amounts per interval and 'mean' for other variables
+r = cv.batch_readout([['morrison_mynn25', 'wsm6_ysu'], ['morrison_ysu'], ['wsm6_mynn25']],
+                     {'precipitation vs gauge': dict(obs=obs, series=series, aggregate='total')},
+                     levels, tolerance=0.1, cap=4)
+print(r['stop'])
 ```
 
 
