@@ -21,6 +21,19 @@ from erftools.observations.arm import read_arm
 
 PACKAGE = Path(__file__).resolve().parents[1] / 'erftools'
 OPENERS = {'open_dataset', 'load_dataset', 'open_mfdataset', 'open_dataarray', 'load_dataarray', 'open_datatree'}
+# The engines erftools may pass: the backend classes of erftools.xarray_io. xarray_io itself, which defines them and routes
+# cfgrib.open_datasets through them, is checked by running it (here and in tests/preprocessing/test_hrrr_subset.py).
+BACKENDS = {'NETCDF4', 'cfgrib_engine'}
+POLICY = PACKAGE / 'xarray_io.py'
+
+
+def _backend(node):
+    """Whether an engine= expression is one of erftools.xarray_io's backends: NETCDF4 or cfgrib_engine(), by name or
+    as an attribute of the module."""
+    if isinstance(node, ast.Call):
+        node = node.func
+    name = node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+    return name in BACKENDS
 
 
 def no_sweep():
@@ -34,16 +47,32 @@ class EveryOpenNamesItsBackend(unittest.TestCase):
     def test_every_xarray_open_in_erftools_passes_a_backend_class(self):
         bad = []
         for path in sorted(PACKAGE.rglob('*.py')):
-            for node in ast.walk(ast.parse(path.read_text(), str(path))):
-                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in OPENERS):
+            if path == POLICY:
+                continue
+            # bytes, so the file's own encoding (UTF-8) is used whatever the locale
+            for node in ast.walk(ast.parse(path.read_bytes(), str(path))):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                    continue
+                where = f'{path.relative_to(PACKAGE.parent)}:{node.lineno}'
+                owner = node.func.value.id if isinstance(node.func.value, ast.Name) else None
+                if owner in ('cfgrib', 'xarray_store') and node.func.attr in ('open_dataset', 'open_datasets'):
+                    bad.append(f'{where}: {owner}.{node.func.attr} names the engine, so xarray loads every backend plugin; '
+                               'use erftools.xarray_io.open_grib_datasets')
+                    continue
+                if node.func.attr not in OPENERS:
                     continue
                 engine = next((k.value for k in node.keywords if k.arg == 'engine'), None)
-                where = f'{path.relative_to(PACKAGE.parent)}:{node.lineno}'
                 if engine is None:
                     bad.append(f'{where}: no engine (xarray loads every backend plugin to choose one)')
-                elif isinstance(engine, ast.Constant):
-                    bad.append(f'{where}: engine={engine.value!r}, a name, not the backend class')
+                elif not _backend(engine):
+                    bad.append(f'{where}: engine={ast.unparse(engine)}, not one of erftools.xarray_io\'s backend classes')
         self.assertEqual(bad, [])
+
+    def test_the_scan_refuses_a_name_bound_to_an_engine_string(self):
+        engine = ast.parse("xr.open_dataset(p, engine=engine)").body[0].value.keywords[0].value
+        self.assertFalse(_backend(engine))
+        for ok in ('NETCDF4', 'xarray_io.NETCDF4', 'cfgrib_engine()'):
+            self.assertTrue(_backend(ast.parse(ok).body[0].value), ok)
 
 
 class NoPluginSweep(unittest.TestCase):

@@ -17,3 +17,22 @@ def cfgrib_engine():
     """The cfgrib backend class, for GRIB files (HRRR); imported here, so cfgrib stays optional."""
     from cfgrib.xarray_plugin import CfGribBackend
     return CfGribBackend
+
+
+def open_grib_datasets(path, **backend_kwargs):
+    """cfgrib.open_datasets(path, backend_kwargs=backend_kwargs): a GRIB file as one Dataset per group of compatible fields,
+    grouped by cfgrib's own heuristics, with every open through the cfgrib backend class. cfgrib.open_datasets opens each
+    group with cfgrib.xarray_store.open_dataset, which always names the engine 'cfgrib' and so makes xarray load every
+    backend plugin; for this call that function passes the class instead, and is restored afterwards."""
+    from cfgrib import xarray_store
+    backend, named = cfgrib_engine(), xarray_store.open_dataset
+
+    def by_class(p, **kwargs):
+        kwargs.pop('engine', None)
+        return xr.open_dataset(p, engine=backend, **kwargs)
+
+    xarray_store.open_dataset = by_class
+    try:
+        return xarray_store.open_datasets(path, backend_kwargs=backend_kwargs)
+    finally:
+        xarray_store.open_dataset = named
